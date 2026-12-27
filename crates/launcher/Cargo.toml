@@ -1,0 +1,21 @@
+[package]
+name = "launcher"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+glass-shell = { path = "../shell" }
+glass_bench.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+clap = { version = "4", features = ["derive"] }
+freedesktop-desktop-entry = { version = "0.8", default-features = false }
+nucleo-matcher = "0.3"
+which = "8"
+
+[dev-dependencies]
+glass_bench = { workspace = true, features = ["check"] }
+tempfile = "3"

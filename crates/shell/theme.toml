@@ -1,0 +1,30 @@
+[colors]
+ink = "#1c2233"
+paper = "#e8ecf4"
+accent = "#f0b453"
+on_accent = "#1c2233"
+
+[tokens.type_scale]
+tab = 16.0
+button = 16.0
+title = 18.0
+hint = 16.0
+caption = 13.0
+display = 28.0
+
+[tokens.spacing]
+tab_height = 44.0
+tab_pad = 16.0
+tab_gap = 8.0
+button_height = 44.0
+button_pad = 20.0
+pill_gap = 8.0
+
+[tokens.text_input]
+min_height = 48.0
+pad = 8.0
+radius = 6.0
+text_size = 18.0
+
+[tokens.list]
+row_radius = 6.0

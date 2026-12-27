@@ -1,0 +1,387 @@
+use std::rc::Rc;
+
+use glass_bench::core::input::{Event, KeyName};
+use glass_bench::core::keymap::{Dispatch, KeyMap, Mode};
+use glass_bench::core::nav::NavStack;
+use glass_bench::core::text_focus::KeyboardHint;
+use glass_bench::layer_run::{Flow, WindowApp};
+use glass_bench::widgets::{
+    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
+};
+use glass_bench::{Painter, Rect, Renderer, Scale};
+
+use crate::matching::{Searchable, rank};
+
+const DETAIL_SHARE: f32 = 0.4;
+const EDGE_ALPHA: f32 = 0.28;
+const RULE_ALPHA: f32 = 0.14;
+const HAIRLINE_DP: f32 = 1.0;
+
+fn whole_row_anchor(anchor: f32, row: f32, view: f32) -> (usize, f32) {
+    let rows = (view / row).floor().max(1.0);
+    let above = ((rows - 1.0) * anchor).floor();
+    (rows as usize, ((above + 0.5) * row / view).min(1.0))
+}
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub lead: String,
+    pub title: String,
+    pub detail: String,
+    pub search: Searchable,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Choice {
+    Item(usize),
+    Typed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Chosen(Choice),
+    Cancelled,
+}
+
+pub type Accept = Box<dyn FnMut(&Choice) -> Result<(), String>>;
+
+#[derive(Clone, Debug)]
+pub struct Words {
+    pub prompt: String,
+    pub empty: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Action {
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Accept,
+    Cancel,
+}
+
+fn keys() -> KeyMap<Action> {
+    KeyMap::new()
+        .bind_repeating(KeyName::Up, Mode::Any, Action::Up)
+        .bind_repeating(KeyName::Down, Mode::Any, Action::Down)
+        .bind_repeating(KeyName::Tab, Mode::Any, Action::Down)
+        .bind_repeating(KeyName::PageUp, Mode::Any, Action::PageUp)
+        .bind_repeating(KeyName::PageDown, Mode::Any, Action::PageDown)
+        .bind(KeyName::Enter, Mode::Any, Action::Accept)
+        .bind(KeyName::Escape, Mode::Any, Action::Cancel)
+}
+
+fn field() -> Id {
+    Id::new("query")
+}
+
+fn list() -> Id {
+    Id::new("list")
+}
+
+fn row_id(item: usize) -> Id {
+    Id::new("row").index(item as u32)
+}
+
+fn chrome(m: &Metrics) -> f32 {
+    m.space(Space::Sm) * 3.0 + m.field_h
+}
+
+pub fn surface_size(look: &Look, width: u32, rows: u32) -> (u32, u32) {
+    let m = Metrics::of(&look.theme);
+    let height = chrome(&m) + m.row_h * rows as f32;
+    (width, height.ceil() as u32)
+}
+
+struct Model {
+    rows: Rc<[Row]>,
+    search: Vec<Searchable>,
+    words: Words,
+    shown: Vec<usize>,
+    query: String,
+    selected: usize,
+    error: Option<String>,
+}
+
+impl Model {
+    fn filter(&mut self, query: &str) -> bool {
+        if query == self.query {
+            return false;
+        }
+        self.query = query.to_string();
+        self.shown = rank(&self.search, query);
+        self.selected = 0;
+        self.error = None;
+        true
+    }
+
+    fn screen(&self, t: &mut Tree, q: &Query, m: &Metrics, width: f32) {
+        t.col().pad(Space::Sm).gap(Space::Sm).align(Align::Stretch);
+        t.field(field(), &self.words.prompt).default_focus();
+        if let Some(error) = &self.error {
+            t.label(error).role(Role::Hint).wrap_lines(2);
+        }
+        if self.shown.is_empty() {
+            t.row().pad_xy(Space::Md, Space::Sm).h(m.row_h);
+            t.label(&self.words.empty).role(Role::Hint).dim();
+            t.end();
+        } else {
+            let count = self.shown.len();
+            let (lo, hi) = q.window(list(), count, m.row_h);
+            t.vlist(list(), count, m.row_h, (lo, hi)).flex(1.0);
+            for at in lo..hi {
+                let item = self.shown[at];
+                let row = &self.rows[item];
+                t.list_row(row_id(item))
+                    .h(m.row_h)
+                    .gap(Space::Md)
+                    .selected(at == self.selected);
+                if !row.lead.is_empty() {
+                    t.label(&row.lead).role(Role::Hint).dim().wrap_lines(1);
+                }
+                t.label(&row.title).flex(1.0).wrap_lines(1);
+                if !row.detail.is_empty() {
+                    t.label(&row.detail)
+                        .role(Role::Hint)
+                        .dim()
+                        .wrap_lines(1)
+                        .max_w(width * DETAIL_SHARE);
+                }
+                t.end();
+            }
+            t.end();
+        }
+        t.end();
+    }
+}
+
+pub struct Menu {
+    ui: Ui,
+    nav: NavStack<u32>,
+    keys: KeyMap<Action>,
+    queue: Vec<Event>,
+    model: Model,
+    page: usize,
+    anchor: f32,
+    accept: Accept,
+    outcome: Option<Outcome>,
+}
+
+impl Menu {
+    pub fn new(look: Look, rows: Rc<[Row]>, words: Words, accept: Accept) -> Menu {
+        let anchor = look.theme.spacing.scroll_anchor;
+        let search: Vec<_> = rows.iter().map(|r| r.search.clone()).collect();
+        let mut ui = Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0));
+        ui.text.focus(u64::from(field().0), KeyboardHint::Text);
+        Menu {
+            ui,
+            nav: NavStack::new(0),
+            keys: keys(),
+            queue: Vec::new(),
+            model: Model {
+                shown: (0..search.len()).collect(),
+                rows,
+                search,
+                words,
+                query: String::new(),
+                selected: 0,
+                error: None,
+            },
+            page: 1,
+            anchor,
+            accept,
+            outcome: None,
+        }
+    }
+
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.outcome.as_ref()
+    }
+
+    pub fn query(&self) -> &str {
+        &self.model.query
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.model.shown.get(self.model.selected).copied()
+    }
+
+    pub fn shown(&self) -> &[usize] {
+        &self.model.shown
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.model.error.as_deref()
+    }
+
+    pub fn ui(&self) -> &Ui {
+        &self.ui
+    }
+
+    pub fn row_rect(&self, item: usize) -> Rect {
+        self.ui.responses.get(row_id(item)).rect
+    }
+
+    pub fn step(&mut self, meas: &mut dyn Measurer, dt: f32) {
+        let mut batch = Vec::new();
+        for event in std::mem::take(&mut self.queue) {
+            if self.outcome.is_some() {
+                return;
+            }
+            let Event::Key {
+                key,
+                down,
+                mods,
+                repeat,
+            } = event
+            else {
+                batch.push(event);
+                continue;
+            };
+            match self.keys.dispatch(key, Mode::Any, repeat) {
+                Dispatch::Action(action) if down => {
+                    self.pass(meas, &mut batch, 0.0);
+                    let typed = mods.shift || mods.ctrl;
+                    match action {
+                        Action::Down if key == KeyName::Tab && mods.shift => self.act(Action::Up),
+                        Action::Accept if typed => {
+                            self.choose(Choice::Typed(self.model.query.clone()))
+                        }
+                        other => self.act(other),
+                    }
+                }
+                Dispatch::Action(_) => {}
+                _ if matches!(key, KeyName::Enter | KeyName::Tab) => {}
+                _ => batch.push(event),
+            }
+        }
+        if self.outcome.is_none() {
+            self.pass(meas, &mut batch, dt);
+        }
+    }
+
+    fn pass(&mut self, meas: &mut dyn Measurer, batch: &mut Vec<Event>, dt: f32) {
+        let events = std::mem::take(batch);
+        let m = Metrics::of(&self.ui.look.theme);
+        let width = self.ui.scale.width_dp;
+        let model = &mut self.model;
+        let mut refiltered = false;
+        let mut build = |t: &mut Tree, _: &Responses, q: &Query| {
+            refiltered |= model.filter(q.field_text(field()));
+            model.screen(t, q, &m, width);
+        };
+        self.ui.frame(&mut self.nav, &events, dt, meas, &mut build);
+        let text = self.ui.field_text(field()).to_string();
+        refiltered |= self.model.filter(&text);
+        if refiltered {
+            self.ui.scroll_to_row(list(), 0, m.row_h);
+        }
+        let clicked = self
+            .model
+            .shown
+            .iter()
+            .copied()
+            .find(|i| self.ui.responses.get(row_id(*i)).clicked);
+        if let Some(item) = clicked {
+            self.ui.set_focus(field());
+            self.choose(Choice::Item(item));
+        }
+    }
+
+    fn act(&mut self, action: Action) {
+        let last = self.model.shown.len().saturating_sub(1);
+        let at = self.model.selected;
+        let to = match action {
+            Action::Up => at.saturating_sub(1),
+            Action::Down => (at + 1).min(last),
+            Action::PageUp => at.saturating_sub(self.page),
+            Action::PageDown => (at + self.page).min(last),
+            Action::Accept => {
+                let choice = match self.selected() {
+                    Some(item) => Choice::Item(item),
+                    None => Choice::Typed(self.model.query.clone()),
+                };
+                return self.choose(choice);
+            }
+            Action::Cancel => {
+                self.outcome = Some(Outcome::Cancelled);
+                return;
+            }
+        };
+        if to != at {
+            self.model.selected = to;
+            let row = Metrics::of(&self.ui.look.theme).row_h;
+            self.ui.scroll_to_row(list(), to, row);
+        }
+    }
+
+    fn choose(&mut self, choice: Choice) {
+        match (self.accept)(&choice) {
+            Ok(()) => self.outcome = Some(Outcome::Chosen(choice)),
+            Err(why) => self.model.error = Some(why),
+        }
+    }
+
+    pub fn paint(&mut self, width: f32, height: f32) -> Painter {
+        let factor = self.ui.scale.factor;
+        let theme = self.ui.look.theme;
+        let hair = (HAIRLINE_DP * factor).round().max(1.0);
+        let mut p = Painter::new(width, height);
+        p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+        p.snapshot_backdrop();
+        self.ui.paint(&mut p);
+        let query = self.ui.responses.get(field()).rect;
+        let gap = Metrics::of(&theme).space(Space::Sm);
+        let under = ((query.bottom() + gap * 0.5) * factor).round();
+        p.fill(
+            Rect::new(0.0, under, width, hair),
+            0.0,
+            theme.paper.alpha(RULE_ALPHA),
+        );
+        p.ring(
+            Rect::new(0.0, 0.0, width, height),
+            0.0,
+            hair,
+            theme.paper.alpha(EDGE_ALPHA),
+        );
+        p
+    }
+}
+
+impl WindowApp for Menu {
+    fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
+        let factor = scale_factor as f32;
+        self.ui.scale = Scale {
+            factor,
+            width_dp: width as f32 / factor,
+            height_dp: height as f32 / factor,
+        };
+        let m = Metrics::of(&self.ui.look.theme);
+        let view = self.ui.scale.height_dp - chrome(&m);
+        let (page, anchor) = whole_row_anchor(self.anchor, m.row_h, view.max(m.row_h));
+        self.page = page;
+        self.ui.look.theme.spacing.scroll_anchor = anchor;
+    }
+
+    fn input(&mut self, event: Event) {
+        self.queue.push(event);
+    }
+
+    fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
+        self.step(r, dt);
+        self.paint(width, height)
+    }
+
+    fn needs_redraw(&self) -> bool {
+        !self.queue.is_empty() || self.ui.needs_redraw()
+    }
+
+    fn flow(&self) -> Flow {
+        if self.outcome.is_some() {
+            Flow::Exit
+        } else {
+            Flow::Continue
+        }
+    }
+}

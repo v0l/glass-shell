@@ -1,0 +1,294 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use glass_bench::check::{FindingKind, Screen, audit};
+use glass_bench::core::input::{Event, KeyName, Mods};
+use glass_bench::layer_run::{Flow, WindowApp};
+use glass_bench::render::{Item, TextEngine, TextMeasurer};
+use launcher::matching::Searchable;
+use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
+
+struct Rig {
+    menu: Menu,
+    meas: TextEngine,
+    taken: Rc<RefCell<Vec<Choice>>>,
+    px: (f32, f32),
+}
+
+const NAMES: [&str; 12] = [
+    "Alacritty",
+    "Audacity",
+    "Calculator",
+    "Chromium",
+    "Files",
+    "Firefox",
+    "GIMP",
+    "Image Viewer",
+    "KiCad",
+    "Steam",
+    "Thunderbird",
+    "Zed",
+];
+
+fn words() -> Words {
+    Words {
+        prompt: "Search apps".into(),
+        empty: "No apps match".into(),
+    }
+}
+
+fn rig(names: &[&str], rows: u32, width: u32, scale: f32, fail: Option<&'static str>) -> Rig {
+    let look = glass_shell::theme::look("").unwrap();
+    let (w, h) = surface_size(&look, width, rows);
+    let items: Rc<[Row]> = names
+        .iter()
+        .map(|n| Row {
+            lead: n.split_once('\t').map_or("", |p| p.0).into(),
+            title: n.split_once('\t').map_or(*n, |p| p.1).into(),
+            detail: "Application".into(),
+            search: Searchable::line(n),
+        })
+        .collect();
+    let taken = Rc::new(RefCell::new(Vec::new()));
+    let seen = taken.clone();
+    let mut menu = Menu::new(
+        look,
+        items,
+        words(),
+        Box::new(move |c| {
+            seen.borrow_mut().push(c.clone());
+            fail.map_or(Ok(()), |f| Err(f.to_string()))
+        }),
+    );
+    let px = ((w as f32 * scale).round(), (h as f32 * scale).round());
+    menu.resized(px.0 as u32, px.1 as u32, f64::from(scale));
+    let mut rig = Rig {
+        menu,
+        meas: TextEngine::new(false),
+        taken,
+        px,
+    };
+    rig.settle();
+    rig
+}
+
+impl Rig {
+    fn settle(&mut self) {
+        for _ in 0..60 {
+            self.menu.step(&mut self.meas, 1.0 / 60.0);
+        }
+    }
+
+    fn key_with(&mut self, key: KeyName, mods: Mods) {
+        for down in [true, false] {
+            self.menu.input(Event::Key {
+                key,
+                down,
+                mods,
+                repeat: false,
+            });
+        }
+    }
+
+    fn key(&mut self, key: KeyName) {
+        self.key_with(key, Mods::default());
+    }
+
+    fn typed(&mut self, text: &str) {
+        self.menu.input(Event::Text(text.into()));
+    }
+
+    fn taken(&self) -> Vec<Choice> {
+        self.taken.borrow().clone()
+    }
+}
+
+#[test]
+fn typing_filters_and_enter_in_the_same_batch_takes_the_new_match() {
+    let mut r = rig(&NAMES, 8, 560, 1.0, None);
+    r.typed("f");
+    r.typed("ire");
+    r.key(KeyName::Enter);
+    r.settle();
+    assert_eq!(r.menu.query(), "fire");
+    assert_eq!(r.taken(), [Choice::Item(5)]);
+    assert_eq!(r.menu.flow(), Flow::Exit);
+}
+
+#[test]
+fn arrows_move_the_pick_while_the_field_keeps_the_typing() {
+    let mut r = rig(&NAMES, 8, 560, 1.0, None);
+    for _ in 0..3 {
+        r.key(KeyName::Down);
+    }
+    r.key(KeyName::Up);
+    r.settle();
+    assert_eq!(r.menu.selected(), Some(2));
+    r.typed("z");
+    r.settle();
+    assert_eq!(r.menu.query(), "z");
+    assert_eq!(r.menu.selected(), Some(11));
+}
+
+#[test]
+fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
+    let mut r = rig(&NAMES, 4, 560, 1.0, None);
+    let view = r.px.1;
+    for at in 1..20 {
+        r.key(KeyName::Down);
+        r.settle();
+        let item = r.menu.selected().unwrap();
+        assert_eq!(item, at.min(11));
+        let row = r.menu.row_rect(item);
+        assert!(row.y >= 0.0 && row.bottom() <= view + 0.5, "{at}: {row:?}");
+    }
+}
+
+#[test]
+fn escape_cancels_without_taking_anything() {
+    let mut r = rig(&NAMES, 8, 560, 1.0, None);
+    r.typed("fi");
+    r.key(KeyName::Escape);
+    r.settle();
+    assert_eq!(r.menu.outcome(), Some(&Outcome::Cancelled));
+    assert!(r.taken().is_empty());
+}
+
+#[test]
+fn text_with_no_match_or_a_held_shift_is_taken_as_typed() {
+    let mut r = rig(&NAMES, 8, 560, 1.0, None);
+    r.typed("qqq");
+    r.key(KeyName::Enter);
+    r.settle();
+    assert_eq!(r.taken(), [Choice::Typed("qqq".into())]);
+    let mut r = rig(&NAMES, 8, 560, 1.0, None);
+    r.typed("fi");
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    r.key_with(KeyName::Enter, shift);
+    r.settle();
+    assert_eq!(r.taken(), [Choice::Typed("fi".into())]);
+}
+
+#[test]
+fn a_click_takes_the_row_under_it() {
+    let mut r = rig(&NAMES, 8, 560, 1.25, None);
+    let row = r.menu.row_rect(3);
+    let at = glass_bench::core::input::Point {
+        x: (row.x + row.w * 0.5) * 1.25,
+        y: (row.y + row.h * 0.5) * 1.25,
+    };
+    r.menu.input(Event::PointerMoved(at));
+    for down in [true, false] {
+        r.menu.input(Event::PointerButton {
+            button: glass_bench::core::input::Button::Left,
+            down,
+        });
+    }
+    r.settle();
+    assert_eq!(r.taken(), [Choice::Item(3)]);
+}
+
+#[test]
+fn a_failed_start_stays_open_and_says_why() {
+    let mut r = rig(&NAMES, 8, 560, 1.0, Some("could not start x"));
+    r.key(KeyName::Enter);
+    r.settle();
+    assert_eq!(r.menu.outcome(), None);
+    assert_eq!(r.menu.error(), Some("could not start x"));
+    let p = r.menu.paint(r.px.0, r.px.1);
+    assert!(p.text_runs().iter().any(|t| t == "could not start x"));
+    r.typed("a");
+    r.settle();
+    assert_eq!(r.menu.error(), None);
+}
+
+const LONG: &str = "102\thttps://example.org/a/very/long/link/that/keeps/going/and/going/until/it/has/to/be/cut/off/at/the/edge";
+
+#[test]
+fn a_long_line_stays_on_one_row_and_is_cut_with_an_ellipsis() {
+    for scale in [1.0, 1.25] {
+        let mut r = rig(&[LONG, "next"], 8, 560, scale, None);
+        let p = r.menu.paint(r.px.0, r.px.1);
+        let row = r.menu.row_rect(0);
+        let item = p
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text(t) if t.text.starts_with("https") => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        let ink = item.measured_rect(&r.meas.measure_text(&item.text, &item.style));
+        assert!(
+            ink.y >= row.y * scale - 0.5 && ink.bottom() <= row.bottom() * scale + 0.5,
+            "{ink:?} leaves {row:?} at {scale}"
+        );
+    }
+}
+
+#[test]
+fn a_scrolled_list_rests_on_whole_rows() {
+    let names: Vec<String> = (0..40).map(|i| format!("row {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    for rows in 1..=12 {
+        let mut r = rig(&names, rows, 560, 1.0, None);
+        let top = r.menu.row_rect(0).y;
+        let pitch = r.menu.row_rect(0).h;
+        for _ in 0..25 {
+            r.key(KeyName::Down);
+            r.settle();
+            let row = r.menu.row_rect(r.menu.selected().unwrap());
+            let steps = (row.y - top) / pitch;
+            assert!((steps - steps.round()).abs() < 0.02, "{rows} rows: {steps}");
+        }
+    }
+}
+
+#[test]
+fn a_surface_cut_short_by_the_screen_still_rests_on_whole_rows() {
+    let names: Vec<String> = (0..60).map(|i| format!("row {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    for height in [200, 431, 704] {
+        let mut r = rig(&names, 40, 560, 1.0, None);
+        r.menu.resized(560, height, 1.0);
+        r.settle();
+        let first = r.menu.row_rect(0);
+        for at in 1..30 {
+            r.key(KeyName::Down);
+            r.settle();
+            let row = r.menu.row_rect(at);
+            let steps = (row.y - first.y) / first.h;
+            assert!((steps - steps.round()).abs() < 0.02, "{height}: {steps}");
+            assert!(row.bottom() <= height as f32 + 0.5, "{height}: {row:?}");
+        }
+    }
+}
+
+#[test]
+fn the_screen_audits_clean_at_desktop_scales_and_narrow() {
+    for (width, scale) in [(560, 1.0), (560, 1.25), (374, 1.0), (374, 1.25), (560, 2.0)] {
+        for query in ["", "fi", "qqq"] {
+            let mut names = NAMES.to_vec();
+            names.insert(1, LONG);
+            let mut r = rig(&names, 8, width, scale, None);
+            if !query.is_empty() {
+                r.typed(query);
+                r.settle();
+            }
+            let p = r.menu.paint(r.px.0, r.px.1);
+            let screen = Screen::new(&p, r.menu.ui().scale)
+                .base(r.menu.ui().look.theme.ink)
+                .controls(r.menu.ui().controls());
+            let report = audit(&mut r.meas, &p, &screen).allow(
+                FindingKind::Truncated,
+                LONG.split_once('\t').unwrap().1,
+                "a line longer than the menu is cut with an ellipsis",
+            );
+            let left = report.remaining();
+            assert!(left.is_empty(), "{width} at {scale} {query:?}: {left:#?}");
+        }
+    }
+}
