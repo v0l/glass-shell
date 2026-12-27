@@ -1,0 +1,621 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{Receiver, channel};
+
+use bar::command::{Command, Runner};
+use bar::desktop::{Desktop, Monitor, Workspace};
+use bar::net::{Interface, Kind as NetKind, Network};
+use bar::panel::{Kind, Line};
+use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, today_id};
+use bar::power::{Battery, Flow};
+use bar::state::{Hub, Reading, State};
+use bar::strip::{Chip, Effect, Strip, clock_wait_ms, pressed, scrolled};
+use bar::tray::{Art, Entry, Pixmap, TrayItem};
+use glass_bench::check::{FindingKind, Screen, audit};
+use glass_bench::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
+use glass_bench::layer_run::{Flow as Run, WindowApp};
+use glass_bench::render::{Item, TextEngine};
+use glass_shell::audio::{Audio, Device, Target};
+use glass_shell::config::BarSettings;
+use jiff::Zoned;
+
+const TITLE: &str = "A window title that is far too long to fit on a narrow bar, so it is cut";
+
+fn now() -> Zoned {
+    "2027-12-27T18:55:39+00:00[UTC]".parse().unwrap()
+}
+
+fn tray_item(address: &str, menu_only: bool) -> TrayItem {
+    TrayItem {
+        address: address.into(),
+        title: "Signal".into(),
+        art: Art {
+            name: None,
+            theme_path: None,
+            pixmaps: vec![Pixmap {
+                width: 1,
+                height: 1,
+                argb: vec![255; 4],
+            }],
+        },
+        menu_path: Some("/menu".into()),
+        menu_only,
+        menu: vec![
+            Entry {
+                id: 7,
+                label: "Open".into(),
+                depth: 0,
+                enabled: true,
+                separator: false,
+                checked: false,
+                parent: false,
+            },
+            Entry {
+                id: 8,
+                label: "Greyed".into(),
+                depth: 0,
+                enabled: false,
+                separator: false,
+                checked: false,
+                parent: false,
+            },
+        ],
+    }
+}
+
+fn state() -> State {
+    let workspace = |id: i32, windows| Workspace {
+        id,
+        name: id.to_string(),
+        monitor: "A".into(),
+        windows,
+    };
+    State {
+        desktop: Reading::Ready(Desktop {
+            monitors: vec![Monitor {
+                name: "A".into(),
+                focused: true,
+                active: 1,
+            }],
+            workspaces: vec![workspace(1, 2), workspace(2, 0), workspace(3, 1)],
+            title: TITLE.into(),
+            urgent: [3].into(),
+        }),
+        tray: Reading::Ready(vec![tray_item(":1.9", false)]),
+        network: Reading::Ready(Network {
+            default: Some("wlan0".into()),
+            interfaces: vec![Interface {
+                name: "wlan0".into(),
+                kind: NetKind::Wifi,
+                up: true,
+                addresses: vec!["10.100.2.139".into()],
+                down_per_s: 1500,
+                up_per_s: 20,
+            }],
+        }),
+        audio: Reading::Ready(Audio {
+            sinks: vec![Device {
+                name: "speaker".into(),
+                description: "Speaker".into(),
+                percent: 74,
+                muted: false,
+            }],
+            default_sink: "speaker".into(),
+            ..Audio::default()
+        }),
+        battery: Reading::Ready(Some(Battery {
+            percent: 21,
+            flow: Flow::Discharging,
+            seconds_left: Some(3700),
+        })),
+    }
+}
+
+struct Bar {
+    strip: Strip,
+    hub: Arc<Hub>,
+    meas: TextEngine,
+    ran: Receiver<Command>,
+    opened: Rc<RefCell<Vec<Option<Request>>>>,
+    px: (f32, f32),
+    scale: f32,
+}
+
+fn bar(width: u32, scale: f32, output: &str) -> Bar {
+    let settings = BarSettings::default();
+    let hub = Hub::new(state());
+    let (send, ran) = channel();
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    let mut strip = Strip::new(
+        glass_shell::theme::pointer_look("").unwrap(),
+        output.into(),
+        hub.clone(),
+        Runner::to(send),
+        settings.clone(),
+        Box::new(move |r| seen.borrow_mut().push(r)),
+    );
+    let px = (
+        (width as f32 * scale).round(),
+        (settings.height as f32 * scale).round(),
+    );
+    strip.resized(px.0 as u32, px.1 as u32, f64::from(scale));
+    let mut bar = Bar {
+        strip,
+        hub,
+        meas: TextEngine::new(false),
+        ran,
+        opened,
+        px,
+        scale,
+    };
+    bar.settle();
+    bar
+}
+
+impl Bar {
+    fn settle(&mut self) {
+        for _ in 0..30 {
+            self.strip.step(&mut self.meas, 1.0 / 60.0, &now());
+        }
+    }
+
+    fn point(&mut self, chip: &Chip) {
+        let rect = self.strip.rect(chip);
+        assert!(rect.w > 0.0, "{chip:?} is not on the bar");
+        self.strip.input(Event::PointerMoved(Point {
+            x: (rect.x + rect.w / 2.0) * self.scale,
+            y: (rect.y + rect.h / 2.0) * self.scale,
+        }));
+        self.settle();
+    }
+
+    fn click(&mut self, chip: &Chip, button: Button) {
+        self.point(chip);
+        for down in [true, false] {
+            self.strip.input(Event::PointerButton { button, down });
+        }
+        self.settle();
+    }
+
+    fn wheel(&mut self, chip: &Chip, dy: f32, lines: bool) {
+        self.point(chip);
+        self.strip.input(Event::Wheel {
+            dx: 0.0,
+            dy,
+            lines,
+            mods: Mods::default(),
+        });
+        self.settle();
+    }
+
+    fn ran(&self) -> Vec<Command> {
+        self.ran.try_iter().collect()
+    }
+
+    fn asked(&self) -> Vec<Request> {
+        self.opened.borrow().iter().flatten().cloned().collect()
+    }
+
+    fn texts(&mut self) -> Vec<String> {
+        let (w, h) = self.px;
+        self.strip
+            .paint(w, h)
+            .items
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(t.text.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn every_chip_shows_its_reading_in_order_at_both_scales() {
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        assert_eq!(
+            b.strip.chips(),
+            [
+                Chip::Workspace(1),
+                Chip::Workspace(2),
+                Chip::Workspace(3),
+                Chip::Tray(":1.9".into()),
+                Chip::Network,
+                Chip::Volume,
+                Chip::Battery,
+                Chip::Clock
+            ]
+        );
+        let texts = b.texts();
+        for want in [
+            "1",
+            "2",
+            "3",
+            "10.100.2.139",
+            "74%",
+            "21%",
+            "Mon 27 Dec  18:55:39",
+        ] {
+            assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+        }
+        let mut right = 0.0;
+        for chip in b.strip.chips() {
+            let r = b.strip.rect(chip);
+            assert!(r.w <= 220.0, "{chip:?} stretched at {scale}: {r:?}");
+            assert!(r.x >= right - 0.5, "{chip:?} overlaps at {scale}: {r:?}");
+            assert!(r.y >= 0.0 && r.bottom() <= BarSettings::default().height as f32);
+            right = r.right();
+        }
+        assert!(right <= 1280.0);
+    }
+}
+
+#[test]
+fn a_narrow_bar_cuts_the_title_and_nothing_else() {
+    for (width, scale) in [(1280, 1.0), (640, 1.25), (1536, 1.25)] {
+        let mut b = bar(width, scale, "A");
+        let (w, h) = b.px;
+        let painter = b.strip.paint(w, h);
+        let screen = Screen::new(&painter, b.strip.ui().scale)
+            .base(b.strip.ui().look.theme.ink)
+            .controls(b.strip.ui().controls());
+        let report = audit(&mut b.meas, &painter, &screen);
+        let report = if width < 1000 {
+            report.allow(FindingKind::Truncated, TITLE, "the title gives way first")
+        } else {
+            report
+        };
+        let left = report.remaining();
+        assert!(left.is_empty(), "{width} at {scale}: {left:#?}");
+    }
+}
+
+#[test]
+fn another_output_has_no_workspaces_or_title() {
+    let mut b = bar(1280, 1.0, "B");
+    assert_eq!(b.strip.chips()[0], Chip::Tray(":1.9".into()));
+    assert!(!b.texts().iter().any(|t| t == TITLE));
+}
+
+#[test]
+fn clicks_do_what_the_old_bar_did() {
+    let mut b = bar(1280, 1.25, "A");
+    let tray = Chip::Tray(":1.9".into());
+    let address = || ":1.9".to_string();
+    b.click(&Chip::Workspace(2), Button::Left);
+    assert_eq!(b.ran(), [Command::Workspace { id: 2 }]);
+    b.click(&tray, Button::Left);
+    b.click(&tray, Button::Middle);
+    assert_eq!(
+        b.ran(),
+        [
+            Command::TrayActivate { address: address() },
+            Command::TraySecondary { address: address() }
+        ]
+    );
+    b.click(&Chip::Volume, Button::Middle);
+    assert_eq!(
+        b.ran(),
+        [Command::Mute {
+            target: Target::Sink("speaker".into())
+        }]
+    );
+    for (chip, button) in [
+        (&tray, Button::Right),
+        (&Chip::Network, Button::Left),
+        (&Chip::Volume, Button::Left),
+        (&Chip::Clock, Button::Left),
+    ] {
+        b.click(chip, button);
+    }
+    let kinds: Vec<Kind> = b.asked().into_iter().map(|r| r.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            Kind::Menu(address()),
+            Kind::Network,
+            Kind::Volume,
+            Kind::Calendar
+        ]
+    );
+    let clock = b.strip.rect(&Chip::Clock);
+    let asked = b.asked()[3].clone();
+    assert_eq!((asked.output.as_str(), asked.bar_width), ("A", 1280.0));
+    assert!(asked.center > clock.x && asked.center < clock.right());
+    assert!(b.ran().is_empty());
+}
+
+#[test]
+fn a_click_elsewhere_on_the_bar_closes_the_open_panel() {
+    let mut b = bar(1280, 1.0, "A");
+    b.click(&Chip::Clock, Button::Left);
+    b.click(&Chip::Workspace(2), Button::Left);
+    assert_eq!(b.opened.borrow().last(), Some(&None));
+    b.click(&Chip::Clock, Button::Left);
+    let title = b.strip.rect(&Chip::Workspace(3)).right() + 40.0;
+    b.strip
+        .input(Event::PointerMoved(Point { x: title, y: 17.0 }));
+    b.strip.input(Event::PointerButton {
+        button: Button::Left,
+        down: true,
+    });
+    b.settle();
+    assert_eq!(b.opened.borrow().last(), Some(&None));
+}
+
+#[test]
+fn a_menu_only_tray_item_opens_its_menu_on_left_click() {
+    let mut s = state();
+    s.tray = Reading::Ready(vec![tray_item(":1.9", true)]);
+    assert_eq!(
+        pressed(&Chip::Tray(":1.9".into()), Button::Left, &s),
+        Some(Effect::Open(Kind::Menu(":1.9".into())))
+    );
+}
+
+#[test]
+fn a_press_that_leaves_the_chip_does_nothing() {
+    let mut b = bar(1280, 1.0, "A");
+    b.point(&Chip::Workspace(2));
+    b.strip.input(Event::PointerButton {
+        button: Button::Left,
+        down: true,
+    });
+    b.settle();
+    b.point(&Chip::Workspace(3));
+    b.strip.input(Event::PointerButton {
+        button: Button::Left,
+        down: false,
+    });
+    b.settle();
+    assert!(b.ran().is_empty());
+}
+
+#[test]
+fn the_wheel_steps_workspaces_and_volume() {
+    let mut b = bar(1280, 1.0, "A");
+    let volume = |percent| Command::Volume {
+        target: Target::Sink("speaker".into()),
+        percent,
+    };
+    b.wheel(&Chip::Volume, 1.0, true);
+    b.wheel(&Chip::Volume, -1.0, true);
+    b.wheel(&Chip::Workspace(1), 1.0, true);
+    b.wheel(&Chip::Tray(":1.9".into()), -1.0, true);
+    assert_eq!(
+        b.ran(),
+        [
+            volume(76),
+            volume(72),
+            Command::WorkspaceStep { by: -1 },
+            Command::TrayScroll {
+                address: ":1.9".into(),
+                delta: -1
+            }
+        ]
+    );
+    b.wheel(&Chip::Volume, LINE_PX * 0.6, false);
+    assert!(b.ran().is_empty());
+    b.wheel(&Chip::Volume, LINE_PX * 0.6, false);
+    assert_eq!(b.ran(), [volume(76)]);
+    let mut loud = state();
+    if let Reading::Ready(a) = &mut loud.audio {
+        a.sinks[0].percent = 149;
+    }
+    assert_eq!(
+        scrolled(&Chip::Volume, 3, &loud, &BarSettings::default()),
+        Some(Effect::Run(volume(150)))
+    );
+}
+
+#[test]
+fn hovering_the_battery_shows_the_time_left() {
+    let mut b = bar(1280, 1.0, "A");
+    b.point(&Chip::Battery);
+    assert!(b.texts().iter().any(|t| t == "21%  1h 1m left"));
+}
+
+#[test]
+fn readings_that_fail_say_so_and_missing_hardware_is_left_out() {
+    let mut b = bar(1280, 1.0, "A");
+    b.hub.update(|s| {
+        s.battery = Reading::Ready(None);
+        s.audio = Reading::Failed("no socket".into());
+        s.tray = Reading::Ready(Vec::new());
+    });
+    b.settle();
+    assert!(!b.strip.chips().contains(&Chip::Battery));
+    assert!(b.texts().iter().any(|t| t == "no sound"));
+}
+
+#[test]
+fn the_bar_wakes_once_a_second_only_when_seconds_are_shown() {
+    assert!(clock_wait_ms("%H:%M:%S", &now()) <= 1000);
+    assert_eq!(clock_wait_ms("%H:%M", &now()), 21_000);
+}
+
+struct Panel {
+    popup: Popup,
+    meas: TextEngine,
+    ran: Receiver<Command>,
+    size: (u32, u32),
+    scale: f32,
+}
+
+fn panel(kind: Kind, scale: f32) -> Panel {
+    let settings = BarSettings::default();
+    let hub = Hub::new(state());
+    let look = glass_shell::theme::pointer_look("").unwrap();
+    let (send, ran) = channel();
+    let count = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0).len();
+    let size = (settings.panel_width, height_of(&look, count));
+    let mut popup = Popup::new(
+        look,
+        kind,
+        hub,
+        Runner::to(send),
+        settings,
+        now().date(),
+        Arc::new(AtomicBool::new(false)),
+    );
+    popup.resized(
+        (size.0 as f32 * scale).round() as u32,
+        (size.1 as f32 * scale).round() as u32,
+        f64::from(scale),
+    );
+    let mut panel = Panel {
+        popup,
+        meas: TextEngine::new(false),
+        ran,
+        size,
+        scale,
+    };
+    panel.settle();
+    panel
+}
+
+impl Panel {
+    fn settle(&mut self) {
+        for _ in 0..30 {
+            self.popup.step(&mut self.meas, 1.0 / 60.0);
+        }
+    }
+
+    fn click_at(&mut self, x: f32, y: f32) {
+        self.popup.input(Event::PointerMoved(Point {
+            x: x * self.scale,
+            y: y * self.scale,
+        }));
+        self.settle();
+        for down in [true, false] {
+            self.popup.input(Event::PointerButton {
+                button: Button::Left,
+                down,
+            });
+            self.popup.step(&mut self.meas, 1.0 / 60.0);
+        }
+        self.settle();
+    }
+
+    fn click(&mut self, id: glass_bench::widgets::Id) {
+        let r = self.popup.rect(id);
+        assert!(r.w > 0.0, "{id:?} is not in the panel");
+        self.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    }
+
+    fn line(&self, want: impl Fn(&Line) -> bool) -> usize {
+        self.popup.shown().iter().position(want).unwrap()
+    }
+
+    fn entry(&self, label: &str) -> usize {
+        self.line(|l| matches!(l, Line::Entry(e) if e.label == label))
+    }
+
+    fn ran(&self) -> Vec<Command> {
+        self.ran.try_iter().collect()
+    }
+}
+
+#[test]
+fn the_volume_panel_mutes_and_slides_the_default_sink() {
+    for scale in [1.0, 1.25] {
+        let mut p = panel(Kind::Volume, scale);
+        let level = p.line(|l| matches!(l, Line::Level { .. }));
+        p.click(mute_id(level));
+        let target = Target::Sink("speaker".into());
+        assert_eq!(
+            p.ran(),
+            [Command::Mute {
+                target: target.clone()
+            }]
+        );
+        let slider = p.popup.rect(line_id(level));
+        p.click_at(slider.x + slider.w * 0.2, slider.y + slider.h / 2.0);
+        let ran = p.ran();
+        let Some(Command::Volume { percent, .. }) = ran.last() else {
+            panic!("no volume command in {ran:?}");
+        };
+        assert!(*percent < 74, "{percent}");
+    }
+}
+
+#[test]
+fn a_tray_menu_runs_enabled_entries_and_closes() {
+    let mut p = panel(Kind::Menu(":1.9".into()), 1.0);
+    let greyed = p.entry("Greyed");
+    p.click(line_id(greyed));
+    assert!(p.ran().is_empty());
+    assert!(p.popup.flow() == Run::Continue);
+    let open = p.entry("Open");
+    p.click(line_id(open));
+    assert_eq!(
+        p.ran(),
+        [Command::TrayChoose {
+            address: ":1.9".into(),
+            id: 7
+        }]
+    );
+    assert!(p.popup.flow() == Run::Exit);
+}
+
+#[test]
+fn the_network_panel_copies_an_address() {
+    let mut p = panel(Kind::Network, 1.25);
+    let row = p.entry("wlan0");
+    p.click(line_id(row));
+    assert_eq!(
+        p.ran(),
+        [Command::Copy {
+            text: "10.100.2.139".into()
+        }]
+    );
+}
+
+#[test]
+fn the_calendar_turns_months_and_escape_closes_it() {
+    let mut p = panel(Kind::Calendar, 1.0);
+    let month = |p: &Panel| p.popup.shown()[1].clone();
+    p.click(next_id());
+    assert_eq!(month(&p), Line::Month("January 2028".into()));
+    p.click(today_id());
+    assert_eq!(month(&p), Line::Month("December 2027".into()));
+    for down in [true, false] {
+        p.popup.input(Event::Key {
+            key: KeyName::Escape,
+            down,
+            mods: Mods::default(),
+            repeat: false,
+        });
+    }
+    p.settle();
+    assert!(p.popup.flow() == Run::Exit);
+}
+
+#[test]
+fn every_panel_fits_its_surface_without_cut_text() {
+    for kind in [
+        Kind::Calendar,
+        Kind::Volume,
+        Kind::Network,
+        Kind::Menu(":1.9".into()),
+    ] {
+        for scale in [1.0, 1.25] {
+            let mut p = panel(kind.clone(), scale);
+            let (w, h) = (
+                (p.size.0 as f32 * scale).round(),
+                (p.size.1 as f32 * scale).round(),
+            );
+            let painter = p.popup.paint(w, h);
+            let screen = Screen::new(&painter, p.popup.ui().scale)
+                .base(p.popup.ui().look.theme.ink)
+                .controls(p.popup.ui().controls());
+            let report = audit(&mut p.meas, &painter, &screen);
+            let left = report.remaining();
+            assert!(left.is_empty(), "{kind:?} at {scale}: {left:#?}");
+        }
+    }
+}

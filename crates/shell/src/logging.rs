@@ -9,7 +9,8 @@ pub const LEVEL_ENV: &str = "GLASS_SHELL_LOG";
 pub const REVISION: &str =
     git_version::git_version!(args = ["--always", "--dirty"], fallback = "unknown");
 
-const QUIET: &str = "wgpu_core=warn, wgpu_hal=warn, naga=warn";
+const QUIET: &str = "wgpu_core=warn, wgpu_hal=warn, naga=warn, zbus=warn, tracing=warn, \
+                     system_tray=warn";
 const LOGS_SCREEN_TEXT: &str = "cosmic_text=info";
 const ROTATE_BYTES: u64 = 1 << 20;
 const KEPT_FILES: usize = 3;

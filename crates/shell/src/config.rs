@@ -22,6 +22,7 @@ fn migrations() -> Migrations<'static> {
 pub struct Settings {
     pub log: LogSettings,
     pub launcher: LauncherSettings,
+    pub bar: BarSettings,
     pub theme: toml::Table,
 }
 
@@ -29,6 +30,18 @@ pub struct Settings {
 #[serde(default, deny_unknown_fields)]
 pub struct LogSettings {
     pub level: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BarSettings {
+    pub height: u32,
+    pub clock: String,
+    pub volume_step: u32,
+    pub volume_max: u32,
+    pub network_editor: Vec<String>,
+    pub mixer: Vec<String>,
+    pub panel_width: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +63,15 @@ impl Default for Settings {
                 rows: 8,
                 terminal: Vec::new(),
             },
+            bar: BarSettings {
+                height: 34,
+                clock: "%a %-d %b  %H:%M:%S".into(),
+                volume_step: 2,
+                volume_max: 150,
+                network_editor: vec!["nm-connection-editor".into()],
+                mixer: vec!["pavucontrol".into()],
+                panel_width: 340,
+            },
             theme: toml::Table::new(),
         }
     }
@@ -58,6 +80,12 @@ impl Default for Settings {
 impl Default for LogSettings {
     fn default() -> LogSettings {
         Settings::default().log
+    }
+}
+
+impl Default for BarSettings {
+    fn default() -> BarSettings {
+        Settings::default().bar
     }
 }
 
@@ -78,6 +106,12 @@ impl Settings {
         if self.launcher.width == 0 || self.launcher.rows == 0 {
             bail!("launcher.width and launcher.rows must be at least 1");
         }
+        let bar = &self.bar;
+        if [bar.height, bar.volume_step, bar.volume_max, bar.panel_width].contains(&0) {
+            bail!("bar.height, volume_step, volume_max and panel_width must be at least 1");
+        }
+        jiff::fmt::strtime::format(&self.bar.clock, &jiff::Zoned::now())
+            .with_context(|| format!("bar.clock {:?}", self.bar.clock))?;
         self.log
             .level
             .parse::<log::LevelFilter>()
@@ -374,6 +408,8 @@ mod tests {
         for (key, value) in [
             ("launcher.rows", "0"),
             ("launcher.width", "0"),
+            ("bar.height", "0"),
+            ("bar.clock", "%!"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),

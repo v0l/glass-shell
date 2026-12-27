@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`: an app launcher with a dmenu mode that replaces wmenu.
+A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`, an app launcher with a dmenu mode that replaces wmenu, and `bar`, a top bar.
 
 ## Build and install
 
@@ -27,6 +27,31 @@ $menu = launcher
 bind = $mainMod SHIFT, V, exec, cliphist list | launcher --dmenu -l 10 | cliphist decode | wl-copy
 ```
 
+## Bar
+
+```
+cargo install --path crates/bar
+bar                      # one bar per output
+bar check                # what each item read; --surface also maps the bar
+bar panel volume         # the lines a panel shows: calendar, volume, network, menu ADDRESS
+bar do mute sink:NAME    # what a click does; bar do --help lists them
+```
+
+It shows workspaces and the window title (Hyprland), tray, network, volume, battery and clock. Click the clock, network or volume for a panel. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, middle click volume to mute, hover the battery for the time left.
+
+In Hyprland: `exec-once = bar`. Run it instead of the Quickshell bar, not beside it, because only one of them can own the tray.
+
+```toml
+[bar]
+height = 34
+clock = "%a %-d %b  %H:%M:%S"
+volume_step = 2
+volume_max = 150
+panel_width = 340
+network_editor = ["nm-connection-editor"]
+mixer = ["pavucontrol"]
+```
+
 ## Settings
 
 `~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store. After that use `launcher config list`, `get`, `set`, `unset`, `import` and `export`.
@@ -48,4 +73,6 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 ## Libraries
 
-`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`.
+`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`.
+
+The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, the clipboard from `wl-clipboard-rs`.

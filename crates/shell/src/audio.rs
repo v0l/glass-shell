@@ -134,8 +134,8 @@ struct Pulse {
 impl Pulse {
     fn connect(client: &CStr, timeout: Option<Duration>) -> Result<Pulse> {
         let path = pulseaudio::socket_path_from_env().context("no PulseAudio socket")?;
-        let sock = UnixStream::connect(&path)
-            .with_context(|| format!("connect to {}", path.display()))?;
+        let sock =
+            UnixStream::connect(&path).with_context(|| format!("connect to {}", path.display()))?;
         sock.set_read_timeout(Some(REPLY_TIMEOUT))?;
         let cookie = pulseaudio::cookie_path_from_env()
             .and_then(|p| std::fs::read(p).ok())
@@ -199,11 +199,7 @@ impl Pulse {
             muted,
         };
         Ok(Audio {
-            server: server
-                .server_name
-                .as_deref()
-                .map(text)
-                .unwrap_or_default(),
+            server: server.server_name.as_deref().map(text).unwrap_or_default(),
             default_sink: server
                 .default_sink_name
                 .as_deref()
