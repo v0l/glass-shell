@@ -1,0 +1,658 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glass_bench::core::input::{Button, Event, LINE_PX, Point};
+use glass_bench::core::nav::NavStack;
+use glass_bench::layer_run::WindowApp;
+use glass_bench::render::TextureId;
+use glass_bench::ui::icons::{Icon, icon_fit};
+use glass_bench::widgets::{
+    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
+};
+use glass_bench::{Color, Painter, Rect, Renderer, Scale};
+use glass_shell::app::scale;
+use glass_shell::audio::Target;
+use glass_shell::config::BarSettings;
+use glass_shell::theme::{RULE_ALPHA, hairline};
+use jiff::Zoned;
+
+use crate::command::{Command, Runner};
+use crate::icons::{self, resolve};
+use crate::net::Kind as NetKind;
+use crate::panel::Kind;
+use crate::popup::Request;
+use crate::power::{Battery, Flow};
+use crate::state::{Hub, Reading, State, Wake};
+use crate::tray::Art;
+
+const PAD_DP: f32 = 3.0;
+const ICON_SHARE: f32 = 0.6;
+const LOW_PERCENT: u32 = 20;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Chip {
+    Workspace(i32),
+    Tray(String),
+    Network,
+    Volume,
+    Battery,
+    Clock,
+}
+
+impl Chip {
+    pub fn id(&self) -> Id {
+        match self {
+            Chip::Workspace(n) => Id::new("workspace").index(*n as u32),
+            Chip::Tray(address) => Id::new("tray").child(address),
+            Chip::Network => Id::new("network"),
+            Chip::Volume => Id::new("volume"),
+            Chip::Battery => Id::new("battery"),
+            Chip::Clock => Id::new("clock"),
+        }
+    }
+
+    fn slot(&self) -> Id {
+        self.id().child("icon")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Run(Command),
+    Open(Kind),
+}
+
+pub fn pressed(chip: &Chip, button: Button, state: &State) -> Option<Effect> {
+    use Button::{Left, Middle, Right};
+    match (chip, button) {
+        (Chip::Workspace(id), Left) => Some(Effect::Run(Command::Workspace { id: *id })),
+        (Chip::Tray(address), _) => {
+            let item = state.tray.ready()?.iter().find(|i| &i.address == address)?;
+            let address = address.clone();
+            match button {
+                Left if item.menu_only => Some(Effect::Open(Kind::Menu(address))),
+                Left => Some(Effect::Run(Command::TrayActivate { address })),
+                Right if item.menu_path.is_some() => Some(Effect::Open(Kind::Menu(address))),
+                Middle => Some(Effect::Run(Command::TraySecondary { address })),
+                _ => None,
+            }
+        }
+        (Chip::Network, Left) => Some(Effect::Open(Kind::Network)),
+        (Chip::Volume, Left | Right) => Some(Effect::Open(Kind::Volume)),
+        (Chip::Volume, Middle) => {
+            let sink = state.audio.ready()?.sink()?;
+            Some(Effect::Run(Command::Mute {
+                target: Target::Sink(sink.name.clone()),
+            }))
+        }
+        (Chip::Clock, Left) => Some(Effect::Open(Kind::Calendar)),
+        _ => None,
+    }
+}
+
+pub fn scrolled(
+    chip: &Chip,
+    notches: i32,
+    state: &State,
+    settings: &BarSettings,
+) -> Option<Effect> {
+    match chip {
+        Chip::Workspace(_) => Some(Effect::Run(Command::WorkspaceStep {
+            by: -notches.signum(),
+        })),
+        Chip::Tray(address) => Some(Effect::Run(Command::TrayScroll {
+            address: address.clone(),
+            delta: notches,
+        })),
+        Chip::Volume => {
+            let sink = state.audio.ready()?.sink()?;
+            let by = i64::from(notches) * i64::from(settings.volume_step);
+            let to = (i64::from(sink.percent) + by).clamp(0, i64::from(settings.volume_max));
+            Some(Effect::Run(Command::Volume {
+                target: Target::Sink(sink.name.clone()),
+                percent: to as u32,
+            }))
+        }
+        _ => None,
+    }
+}
+
+pub fn clock_text(format: &str, now: &Zoned) -> String {
+    jiff::fmt::strtime::format(format, now).unwrap_or_else(|e| e.to_string())
+}
+
+pub fn clock_wait_ms(format: &str, now: &Zoned) -> u64 {
+    let millis = u64::try_from(now.millisecond()).unwrap_or(0);
+    let to_second = 1000 - millis.min(999);
+    let at = |second: i8| {
+        now.with()
+            .second(second)
+            .build()
+            .map(|t| clock_text(format, &t))
+    };
+    match (at(0), at(59)) {
+        (Ok(a), Ok(b)) if a == b => {
+            let left = 59 - u64::try_from(now.second()).unwrap_or(0).min(59);
+            left * 1000 + to_second
+        }
+        _ => to_second,
+    }
+}
+
+struct Picture {
+    art: Art,
+    texture: Option<TextureId>,
+}
+
+struct Seen {
+    chip: Chip,
+    text: String,
+    current: bool,
+    faded: bool,
+    urgent: bool,
+    icon: bool,
+}
+
+impl Seen {
+    fn new(chip: Chip, text: impl Into<String>) -> Seen {
+        Seen {
+            chip,
+            text: text.into(),
+            current: false,
+            faded: false,
+            urgent: false,
+            icon: false,
+        }
+    }
+
+    fn icon(mut self) -> Seen {
+        self.icon = true;
+        self
+    }
+}
+
+struct Model {
+    left: Vec<Seen>,
+    title: String,
+    right: Vec<Seen>,
+}
+
+fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> Model {
+    let mut left = Vec::new();
+    let mut title = String::new();
+    if let Some(desktop) = state.desktop.ready() {
+        let focused = desktop.focused(output);
+        for w in desktop.on(output) {
+            let mut seen = Seen::new(Chip::Workspace(w.id), &w.name);
+            seen.current = focused == Some(w.id);
+            seen.faded = w.windows == 0 && !seen.current;
+            seen.urgent = desktop.urgent.contains(&w.id);
+            left.push(seen);
+        }
+        if focused.is_some() {
+            title = desktop.title.clone();
+        }
+    }
+    let mut right = Vec::new();
+    for item in state.tray.ready().into_iter().flatten() {
+        right.push(Seen::new(Chip::Tray(item.address.clone()), &item.title).icon());
+    }
+    match &state.network {
+        Reading::Ready(net) => {
+            let text = match net.route() {
+                Some(route) => route.addresses.first().unwrap_or(&route.name).clone(),
+                None => "offline".into(),
+            };
+            right.push(Seen::new(Chip::Network, text).icon());
+        }
+        Reading::Failed(_) => right.push(Seen::new(Chip::Network, "network ?")),
+        Reading::Waiting => {}
+    }
+    match &state.audio {
+        Reading::Ready(audio) => {
+            if let Some(sink) = audio.sink() {
+                let text = match sink.muted {
+                    true => "muted".into(),
+                    false => format!("{}%", sink.percent),
+                };
+                right.push(Seen::new(Chip::Volume, text).icon());
+            }
+        }
+        Reading::Failed(_) => right.push(Seen::new(Chip::Volume, "no sound")),
+        Reading::Waiting => {}
+    }
+    match &state.battery {
+        Reading::Ready(Some(battery)) => {
+            let mut text = format!("{}%", battery.percent);
+            if hovered == Some(&Chip::Battery) {
+                let more = battery
+                    .remaining()
+                    .unwrap_or_else(|| battery.flow.words().into());
+                text = format!("{text}  {more}");
+            }
+            right.push(Seen::new(Chip::Battery, text).icon());
+        }
+        Reading::Failed(_) => right.push(Seen::new(Chip::Battery, "battery ?")),
+        _ => {}
+    }
+    right.push(Seen::new(Chip::Clock, clock));
+    Model { left, title, right }
+}
+
+fn chip_node(t: &mut Tree, seen: &Seen, height: f32, has_picture: bool) {
+    let icon = height * ICON_SHARE;
+    let square = matches!(seen.chip, Chip::Workspace(_));
+    let node = t
+        .list_row(seen.chip.id())
+        .h(height)
+        .min_w(height)
+        .pad_xy(if square { Space::None } else { Space::Xs }, Space::None)
+        .gap(if square { Space::None } else { Space::Xs })
+        .selected(seen.current)
+        .passive();
+    if square {
+        node.w(if seen.urgent { height * 1.5 } else { height });
+        t.spacer().flex(1.0);
+    }
+    let is_tray = matches!(seen.chip, Chip::Tray(_));
+    if seen.icon && (!is_tray || has_picture) {
+        t.custom(seen.chip.slot(), icon, icon);
+    }
+    if is_tray {
+        if !has_picture {
+            let initial: String = seen.text.chars().take(1).collect();
+            t.label(&initial.to_uppercase())
+                .role(Role::Hint)
+                .wrap_lines(1);
+        }
+    } else {
+        let label = t.label(&seen.text).role(Role::Hint).wrap_lines(1);
+        if seen.faded {
+            label.dim();
+        }
+    }
+    if seen.urgent {
+        t.dot();
+    }
+    if square {
+        t.spacer().flex(1.0);
+    }
+    t.end();
+}
+
+fn battery_icon(p: &mut Painter, area: Rect, battery: Battery, ink: Color, warm: Color, line: f32) {
+    let body = Rect::new(area.x, area.y + area.h * 0.22, area.w * 0.86, area.h * 0.56);
+    p.ring(body, body.h * 0.2, line, ink);
+    p.fill(
+        Rect::new(
+            body.right(),
+            area.y + area.h * 0.39,
+            area.w * 0.1,
+            area.h * 0.22,
+        ),
+        0.0,
+        ink,
+    );
+    let inner = Rect::new(
+        body.x + line * 2.0,
+        body.y + line * 2.0,
+        (body.w - line * 4.0).max(0.0),
+        (body.h - line * 4.0).max(0.0),
+    );
+    let level = battery.percent.min(100) as f32 / 100.0;
+    let hot = battery.flow == Flow::Charging
+        || battery.flow == Flow::Discharging && battery.percent <= LOW_PERCENT;
+    p.fill(
+        Rect::new(inner.x, inner.y, inner.w * level, inner.h),
+        0.0,
+        if hot { warm } else { ink },
+    );
+}
+
+pub struct Strip {
+    ui: Ui,
+    nav: NavStack<u32>,
+    queue: Vec<Event>,
+    output: String,
+    hub: Arc<Hub>,
+    runner: Runner,
+    settings: BarSettings,
+    open: Box<dyn FnMut(Option<Request>)>,
+    chips: Vec<Chip>,
+    pictures: HashMap<String, Picture>,
+    side: u32,
+    pointer: Option<Point>,
+    held: Option<(Chip, Button)>,
+    travel: f32,
+    watch: Option<u64>,
+}
+
+impl Strip {
+    pub fn new(
+        look: Look,
+        output: String,
+        hub: Arc<Hub>,
+        runner: Runner,
+        settings: BarSettings,
+        open: Box<dyn FnMut(Option<Request>)>,
+    ) -> Strip {
+        Strip {
+            ui: Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0)),
+            nav: NavStack::new(0),
+            queue: Vec::new(),
+            output,
+            hub,
+            runner,
+            settings,
+            open,
+            chips: Vec::new(),
+            pictures: HashMap::new(),
+            side: 0,
+            pointer: None,
+            held: None,
+            travel: 0.0,
+            watch: None,
+        }
+    }
+
+    pub fn chips(&self) -> &[Chip] {
+        &self.chips
+    }
+
+    pub fn ui(&self) -> &Ui {
+        &self.ui
+    }
+
+    pub fn rect(&self, chip: &Chip) -> Rect {
+        self.ui.responses.get(chip.id()).rect
+    }
+
+    fn height(&self) -> f32 {
+        (self.ui.scale.height_dp - PAD_DP * 2.0).max(1.0)
+    }
+
+    fn under(&self, at: Option<Point>) -> Option<Chip> {
+        let at = at?;
+        let k = self.ui.scale.factor;
+        let (x, y) = (at.x / k, at.y / k);
+        self.chips
+            .iter()
+            .find(|c| {
+                let r = self.rect(c);
+                x >= r.x && x < r.right() && y >= 0.0 && y < self.ui.scale.height_dp
+            })
+            .cloned()
+    }
+
+    fn effect(&mut self, chip: &Chip, effect: Option<Effect>) {
+        match effect {
+            Some(Effect::Run(command)) => self.runner.send(command),
+            Some(Effect::Open(kind)) => {
+                let rect = self.rect(chip);
+                (self.open)(Some(Request {
+                    kind,
+                    output: self.output.clone(),
+                    center: rect.x + rect.w / 2.0,
+                    bar_width: self.ui.scale.width_dp,
+                }));
+            }
+            None => {}
+        }
+    }
+
+    fn pointer_event(&mut self, event: &Event, state: &State) {
+        match *event {
+            Event::PointerMoved(at) => self.pointer = Some(at),
+            Event::PointerLeft => {
+                self.pointer = None;
+                self.held = None;
+            }
+            Event::PointerButton { button, down } => {
+                let chip = self.under(self.pointer);
+                if down {
+                    if chip.is_none() {
+                        (self.open)(None);
+                    }
+                    self.held = chip.map(|c| (c, button));
+                } else if let Some((held, with)) = self.held.take()
+                    && with == button
+                    && chip.as_ref() == Some(&held)
+                {
+                    log::info!("{button:?} click on {}", name(&held));
+                    let effect = pressed(&held, button, state);
+                    if !matches!(effect, Some(Effect::Open(_))) {
+                        (self.open)(None);
+                    }
+                    self.effect(&held, effect);
+                }
+            }
+            Event::Wheel { dy, lines, .. } => {
+                let notches = if lines {
+                    self.travel = 0.0;
+                    dy.signum() * dy.abs().ceil()
+                } else {
+                    self.travel += dy;
+                    let whole = (self.travel / LINE_PX).trunc();
+                    self.travel -= whole * LINE_PX;
+                    whole
+                } as i32;
+                if notches != 0
+                    && let Some(chip) = self.under(self.pointer)
+                {
+                    let effect = scrolled(&chip, notches, state, &self.settings);
+                    self.effect(&chip, effect);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn step(&mut self, meas: &mut dyn Measurer, dt: f32, now: &Zoned) {
+        let state = self.hub.snapshot();
+        let events = std::mem::take(&mut self.queue);
+        for event in &events {
+            self.pointer_event(event, &state);
+        }
+        let hovered = self.under(self.pointer);
+        let model = model(
+            &state,
+            &self.output,
+            clock_text(&self.settings.clock, now),
+            hovered.as_ref(),
+        );
+        let height = self.height();
+        let pictures = &self.pictures;
+        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| {
+            t.row()
+                .pad_xy(Space::Sm, Space::None)
+                .gap(Space::Xs)
+                .align(Align::Center);
+            for seen in &model.left {
+                chip_node(t, seen, height, false);
+            }
+            t.row()
+                .flex(1.0)
+                .pad_xy(Space::Sm, Space::None)
+                .align(Align::Center);
+            t.label(&model.title)
+                .role(Role::Hint)
+                .flex(1.0)
+                .wrap_lines(1);
+            t.end();
+            for seen in &model.right {
+                let has_picture = match &seen.chip {
+                    Chip::Tray(address) => {
+                        pictures.get(address).is_some_and(|p| p.texture.is_some())
+                    }
+                    _ => false,
+                };
+                chip_node(t, seen, height, has_picture);
+            }
+            t.end();
+        };
+        let events: Vec<Event> = events
+            .into_iter()
+            .filter(|e| matches!(e, Event::PointerMoved(_) | Event::PointerLeft))
+            .collect();
+        self.ui.frame(&mut self.nav, &events, dt, meas, &mut tree);
+        self.chips = model
+            .left
+            .into_iter()
+            .chain(model.right)
+            .map(|s| s.chip)
+            .collect();
+    }
+
+    fn pictures(&mut self, r: &mut Renderer) {
+        let side = (self.height() * ICON_SHARE * self.ui.scale.factor).round() as u32;
+        let resized = std::mem::replace(&mut self.side, side) != side;
+        let state = self.hub.snapshot();
+        let items = state.tray.ready().map(Vec::as_slice).unwrap_or_default();
+        self.pictures.retain(|address, picture| {
+            let keep = !resized
+                && items
+                    .iter()
+                    .any(|i| &i.address == address && i.art == picture.art);
+            if !keep && let Some(texture) = picture.texture {
+                r.remove_texture(texture);
+            }
+            keep
+        });
+        for item in items {
+            if self.pictures.contains_key(&item.address) {
+                continue;
+            }
+            let texture = match resolve(&item.art, side) {
+                Ok(b) => Some(r.create_texture(b.width, b.height, &b.rgba)),
+                Err(e) => {
+                    log::warn!("tray item {}: {e:#}", item.address);
+                    None
+                }
+            };
+            self.pictures.insert(
+                item.address.clone(),
+                Picture {
+                    art: item.art.clone(),
+                    texture,
+                },
+            );
+        }
+    }
+
+    pub fn paint(&mut self, width: f32, height: f32) -> Painter {
+        let factor = self.ui.scale.factor;
+        let theme = self.ui.look.theme;
+        let line = hairline(factor);
+        let mut p = Painter::new(width, height);
+        p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+        p.snapshot_backdrop();
+        self.ui.paint(&mut p);
+        let state = self.hub.snapshot();
+        for chip in &self.chips {
+            let slot = self.ui.responses.get(chip.slot()).rect;
+            if slot.w <= 0.0 {
+                continue;
+            }
+            let area = Rect::new(
+                (slot.x * factor).round(),
+                (slot.y * factor).round(),
+                (slot.w * factor).round(),
+                (slot.h * factor).round(),
+            );
+            match chip {
+                Chip::Tray(address) => {
+                    if let Some(texture) = self.pictures.get(address).and_then(|p| p.texture) {
+                        p.image(
+                            texture,
+                            area,
+                            0.0,
+                            Rect::new(0.0, 0.0, 1.0, 1.0),
+                            Color::WHITE,
+                        );
+                    }
+                }
+                Chip::Network => {
+                    let wifi = state
+                        .network
+                        .ready()
+                        .and_then(|n| n.route())
+                        .is_some_and(|i| i.kind == NetKind::Wifi);
+                    let icon = if wifi { icons::wifi() } else { icons::wired() };
+                    if let Some(icon) = icon {
+                        icon_fit(&mut p, area, icon, theme.paper);
+                    }
+                }
+                Chip::Volume => {
+                    let muted = state
+                        .audio
+                        .ready()
+                        .and_then(|a| a.sink())
+                        .is_some_and(|s| s.muted);
+                    let icon = if muted { Icon::Muted } else { Icon::Volume };
+                    icon_fit(&mut p, area, icon, theme.paper);
+                }
+                Chip::Battery => {
+                    if let Reading::Ready(Some(battery)) = state.battery {
+                        battery_icon(&mut p, area, battery, theme.paper, theme.accent, line);
+                    }
+                }
+                Chip::Workspace(_) | Chip::Clock => {}
+            }
+        }
+        p.fill(
+            Rect::new(0.0, height - line, width, line),
+            0.0,
+            theme.paper.alpha(RULE_ALPHA),
+        );
+        p
+    }
+}
+
+fn name(chip: &Chip) -> String {
+    match chip {
+        Chip::Tray(address) => format!("tray item {address}"),
+        other => format!("{other:?}"),
+    }
+}
+
+impl Drop for Strip {
+    fn drop(&mut self) {
+        if let Some(id) = self.watch.take() {
+            self.hub.unwatch(id);
+        }
+    }
+}
+
+impl WindowApp for Strip {
+    fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
+        self.ui.scale = scale(width, height, scale_factor);
+    }
+
+    fn input(&mut self, event: Event) {
+        self.queue.push(event);
+    }
+
+    fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
+        self.pictures(r);
+        self.step(r, dt, &Zoned::now());
+        self.paint(width, height)
+    }
+
+    fn needs_redraw(&self) -> bool {
+        !self.queue.is_empty() || self.ui.needs_redraw()
+    }
+
+    fn wait_ms(&self) -> u64 {
+        clock_wait_ms(&self.settings.clock, &Zoned::now())
+    }
+
+    fn set_wake(&mut self, wake: Wake) {
+        self.watch = Some(self.hub.watch(wake));
+    }
+}
+
+pub fn row_height(look: &Look, bar_height: u32) -> f32 {
+    Metrics::of(&look.theme)
+        .row_h
+        .min(bar_height as f32 - PAD_DP * 2.0)
+}
