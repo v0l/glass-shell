@@ -22,6 +22,7 @@ fn migrations() -> Migrations<'static> {
 pub struct Settings {
     pub log: LogSettings,
     pub launcher: LauncherSettings,
+    pub osd: OsdSettings,
     pub theme: toml::Table,
 }
 
@@ -39,6 +40,21 @@ pub struct LauncherSettings {
     pub terminal: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OsdSettings {
+    pub width: u32,
+    pub margin: u32,
+    pub timeout_ms: u32,
+    pub backlight: String,
+}
+
+impl Default for OsdSettings {
+    fn default() -> OsdSettings {
+        Settings::default().osd
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
@@ -49,6 +65,12 @@ impl Default for Settings {
                 width: 560,
                 rows: 8,
                 terminal: Vec::new(),
+            },
+            osd: OsdSettings {
+                width: 320,
+                margin: 64,
+                timeout_ms: 1500,
+                backlight: String::new(),
             },
             theme: toml::Table::new(),
         }
@@ -77,6 +99,9 @@ impl Settings {
     fn check(&self) -> Result<()> {
         if self.launcher.width == 0 || self.launcher.rows == 0 {
             bail!("launcher.width and launcher.rows must be at least 1");
+        }
+        if self.osd.width == 0 || self.osd.timeout_ms == 0 {
+            bail!("osd.width and osd.timeout_ms must be at least 1");
         }
         self.log
             .level
@@ -374,6 +399,8 @@ mod tests {
         for (key, value) in [
             ("launcher.rows", "0"),
             ("launcher.width", "0"),
+            ("osd.width", "0"),
+            ("osd.timeout_ms", "0"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),
