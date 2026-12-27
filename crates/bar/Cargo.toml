@@ -1,0 +1,32 @@
+[package]
+name = "bar"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+glass-shell = { path = "../shell" }
+glass_bench.workspace = true
+glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "4a14c73" }
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+hyprland = { version = "0.4.0-beta.3", default-features = false, features = ["data", "dispatch", "listener", "tokio"] }
+netdev = "0.48"
+system-tray = "0.8"
+zbus = { workspace = true, features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+futures-lite = "2"
+tracing = { version = "0.1", features = ["log"] }
+freedesktop-icons = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+wl-clipboard-rs = "0.9"
+
+[dev-dependencies]
+glass_bench = { workspace = true, features = ["check"] }
+ksni = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["macros"] }

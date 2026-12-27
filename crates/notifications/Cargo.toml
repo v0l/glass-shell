@@ -11,9 +11,9 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
-jiff = "0.2"
+jiff.workspace = true
 quick-xml = "0.39"
-zbus = "5"
+zbus = { workspace = true, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
 glass_bench = { workspace = true, features = ["check"] }
