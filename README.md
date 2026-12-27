@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`, an app launcher with a dmenu mode that replaces wmenu, `bar`, a top bar, and `osd`, the overlay for volume, microphone mute and brightness.
+A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon) and `osd` (the overlay for volume, microphone mute and brightness).
 
 ## Build and install
 
@@ -9,6 +9,7 @@ Needs a Rust toolchain, the libwayland and libxkbcommon development packages, an
 ```
 cargo install --path crates/launcher
 cargo install --path crates/osd
+cargo install --path crates/notifications
 ```
 
 ## Run
@@ -36,6 +37,21 @@ osd --help               # headless commands: read, watch, show, check, config
 ```
 
 It needs a PulseAudio compatible sound server (PipeWire with pipewire-pulse) and reads the backlight from `/sys/class/backlight`. It only reads, so keep your volume and brightness key bindings. A click hides the card. In Hyprland: `exec-once = osd`.
+
+## Notifications
+
+`notifications` replaces dunst. It owns `org.freedesktop.Notifications` on the session bus, so stop dunst or mako first.
+
+```
+notifications              # the daemon
+notifications --help       # list, history, dismiss, action, forget, pause, resume, check, config
+```
+
+Click a popup for its default action (or to dismiss it), right click or the cross to dismiss, buttons take their action. Timers stop while the pointer is over the popups. Critical ones stay until dismissed and show even when paused. History is kept while the daemon runs.
+
+```
+exec-once = notifications
+```
 
 ## Bar
 
@@ -81,6 +97,14 @@ margin = 64                  # distance from the bottom edge
 timeout_ms = 1500
 backlight = ""               # device name, empty picks firmware, then platform, then raw
 
+[notifications]
+width = 380                  # logical pixels
+max_shown = 5
+history = 100
+timeout_low = 5              # seconds, 0 stays; used when the sender asks for no time
+timeout_normal = 8
+timeout_critical = 0
+
 [theme.colors]
 accent = "#f0b453"           # any glass_bench theme table
 ```
@@ -89,7 +113,7 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 ## Libraries
 
-`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`.
+`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`. The notification daemon serves the session bus with `zbus` and reads notification markup with `quick-xml`.
 
 The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, the clipboard from `wl-clipboard-rs`.
 

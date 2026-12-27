@@ -24,6 +24,7 @@ pub struct Settings {
     pub launcher: LauncherSettings,
     pub bar: BarSettings,
     pub osd: OsdSettings,
+    pub notifications: NotificationSettings,
     pub theme: toml::Table,
 }
 
@@ -43,6 +44,17 @@ pub struct BarSettings {
     pub network_editor: Vec<String>,
     pub mixer: Vec<String>,
     pub panel_width: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationSettings {
+    pub width: u32,
+    pub max_shown: u32,
+    pub history: u32,
+    pub timeout_low: u32,
+    pub timeout_normal: u32,
+    pub timeout_critical: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,6 +106,14 @@ impl Default for Settings {
                 timeout_ms: 1500,
                 backlight: String::new(),
             },
+            notifications: NotificationSettings {
+                width: 380,
+                max_shown: 5,
+                history: 100,
+                timeout_low: 5,
+                timeout_normal: 8,
+                timeout_critical: 0,
+            },
             theme: toml::Table::new(),
         }
     }
@@ -108,6 +128,12 @@ impl Default for LogSettings {
 impl Default for BarSettings {
     fn default() -> BarSettings {
         Settings::default().bar
+    }
+}
+
+impl Default for NotificationSettings {
+    fn default() -> NotificationSettings {
+        Settings::default().notifications
     }
 }
 
@@ -130,6 +156,9 @@ impl Settings {
         }
         if self.osd.width == 0 || self.osd.timeout_ms == 0 {
             bail!("osd.width and osd.timeout_ms must be at least 1");
+        }
+        if self.notifications.width == 0 || self.notifications.max_shown == 0 {
+            bail!("notifications.width and notifications.max_shown must be at least 1");
         }
         let bar = &self.bar;
         if [bar.height, bar.volume_step, bar.volume_max, bar.panel_width].contains(&0) {
@@ -437,6 +466,8 @@ mod tests {
             ("osd.timeout_ms", "0"),
             ("bar.height", "0"),
             ("bar.clock", "%!"),
+            ("notifications.width", "0"),
+            ("notifications.max_shown", "0"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),

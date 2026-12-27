@@ -10,14 +10,13 @@ use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::logging::REVISION;
-use glass_shell::theme;
+use glass_shell::theme::{self, EDGE_GAP};
 use launcher::apps::{Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, terminal};
 use launcher::matching::{Searchable, rank};
 use launcher::menu::{Accept, Choice, Menu, Outcome, Row, Words, surface_size};
 
 const NOTHING: u8 = 1;
-const EDGE_GAP: i32 = 8;
 
 #[derive(Parser)]
 #[command(version, about = "App launcher and dmenu for glass-shell")]

@@ -17,7 +17,7 @@ toml.workspace = true
 hyprland = { version = "0.4.0-beta.3", default-features = false, features = ["data", "dispatch", "listener", "tokio"] }
 netdev = "0.48"
 system-tray = "0.8"
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { workspace = true, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 futures-lite = "2"
 tracing = { version = "0.1", features = ["log"] }
