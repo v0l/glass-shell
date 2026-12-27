@@ -593,6 +593,7 @@ name = "glass-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clap",
  "flexi_logger",
  "git-version",
  "glass_bench",

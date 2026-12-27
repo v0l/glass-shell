@@ -5,6 +5,13 @@ use glass_bench::ui::look::{Look, Surface};
 
 const DESKTOP: &str = include_str!("../theme.toml");
 const HOVER_ALPHA: f32 = 0.1;
+const HAIRLINE_DP: f32 = 1.0;
+pub const EDGE_ALPHA: f32 = 0.28;
+pub const RULE_ALPHA: f32 = 0.14;
+
+pub fn hairline(factor: f32) -> f32 {
+    (HAIRLINE_DP * factor).round().max(1.0)
+}
 
 pub fn theme(overrides: &str) -> Result<Theme> {
     let base = Theme::from_toml(Theme::cinema(), DESKTOP).map_err(|e| anyhow!("theme: {e}"))?;
