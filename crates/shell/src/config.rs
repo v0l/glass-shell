@@ -22,6 +22,7 @@ fn migrations() -> Migrations<'static> {
 pub struct Settings {
     pub log: LogSettings,
     pub launcher: LauncherSettings,
+    pub notifications: NotificationSettings,
     pub theme: toml::Table,
 }
 
@@ -29,6 +30,17 @@ pub struct Settings {
 #[serde(default, deny_unknown_fields)]
 pub struct LogSettings {
     pub level: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationSettings {
+    pub width: u32,
+    pub max_shown: u32,
+    pub history: u32,
+    pub timeout_low: u32,
+    pub timeout_normal: u32,
+    pub timeout_critical: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +62,14 @@ impl Default for Settings {
                 rows: 8,
                 terminal: Vec::new(),
             },
+            notifications: NotificationSettings {
+                width: 380,
+                max_shown: 5,
+                history: 100,
+                timeout_low: 5,
+                timeout_normal: 8,
+                timeout_critical: 0,
+            },
             theme: toml::Table::new(),
         }
     }
@@ -58,6 +78,12 @@ impl Default for Settings {
 impl Default for LogSettings {
     fn default() -> LogSettings {
         Settings::default().log
+    }
+}
+
+impl Default for NotificationSettings {
+    fn default() -> NotificationSettings {
+        Settings::default().notifications
     }
 }
 
@@ -77,6 +103,9 @@ impl Settings {
     fn check(&self) -> Result<()> {
         if self.launcher.width == 0 || self.launcher.rows == 0 {
             bail!("launcher.width and launcher.rows must be at least 1");
+        }
+        if self.notifications.width == 0 || self.notifications.max_shown == 0 {
+            bail!("notifications.width and notifications.max_shown must be at least 1");
         }
         self.log
             .level
@@ -374,6 +403,8 @@ mod tests {
         for (key, value) in [
             ("launcher.rows", "0"),
             ("launcher.width", "0"),
+            ("notifications.width", "0"),
+            ("notifications.max_shown", "0"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),
