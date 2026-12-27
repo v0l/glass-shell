@@ -1,0 +1,317 @@
+use std::sync::{Arc, Mutex};
+
+use auth_agent::flow::{
+    Conversation, Flow, Inbox, Message, Outcome, Report, Request, Secret, Signal, Start, User,
+};
+use auth_agent::prompt::{Prompt, accept_button, cancel_button, surface_size, user_button};
+use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
+use glass_bench::layer_run::{Flow as Run, WindowApp};
+use glass_bench::render::{Item, TextEngine, TextMeasurer};
+use glass_shell::logging::Log;
+
+#[derive(Default)]
+struct Helper {
+    started: Vec<u32>,
+    answers: Vec<String>,
+    reports: Vec<Arc<Mutex<Report>>>,
+}
+
+struct Talk(Arc<Mutex<Helper>>);
+
+impl Conversation for Talk {
+    fn respond(&self, secret: Secret) {
+        self.0.lock().unwrap().answers.push(secret.to_string());
+    }
+}
+
+fn fake(helper: Arc<Mutex<Helper>>) -> Start {
+    Arc::new(move |uid, _, report| {
+        let mut h = helper.lock().unwrap();
+        h.started.push(uid);
+        h.reports.push(Arc::new(Mutex::new(report)));
+        Box::new(Talk(helper.clone()))
+    })
+}
+
+struct Rig {
+    prompt: Prompt,
+    helper: Arc<Mutex<Helper>>,
+    inbox: Inbox,
+    engine: TextEngine,
+    size: (u32, u32),
+    drawn: Vec<String>,
+}
+
+fn request(users: usize) -> Request {
+    Request {
+        action: "org.example.canary-action".into(),
+        message: "canary-message".into(),
+        command: Some("/usr/bin/canary-command".into()),
+        cookie: Secret::new("canary-cookie".into()),
+        users: (0..users)
+            .map(|i| User {
+                uid: 1000 + i as u32,
+                name: format!("user{i}"),
+            })
+            .collect(),
+        preferred: 0,
+    }
+}
+
+impl Rig {
+    fn new(users: usize) -> Rig {
+        Rig::wide(users, 460)
+    }
+
+    fn wide(users: usize, width: u32) -> Rig {
+        let look = glass_shell::theme::look("").unwrap();
+        let size = surface_size(&look, width, users, true);
+        let helper = Arc::new(Mutex::new(Helper::default()));
+        let inbox = Inbox::default();
+        let flow = Flow::new(request(users), fake(helper.clone()), inbox.clone());
+        let mut prompt = Prompt::new(look, flow);
+        prompt.resized(size.0, size.1, 1.0);
+        let mut rig = Rig {
+            prompt,
+            helper,
+            inbox,
+            engine: TextEngine::new(false),
+            size,
+            drawn: Vec::new(),
+        };
+        rig.draw();
+        rig
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..2 {
+            self.prompt.step(&mut self.engine, 0.1);
+        }
+        self.drawn.clear();
+        let (w, h) = self.size;
+        for item in self.prompt.paint(w as f32, h as f32).items {
+            if let Item::Text(t) = item {
+                self.engine.measure_text(&t.text, &t.style);
+                self.drawn.push(t.text.to_string());
+            }
+        }
+    }
+
+    fn say_as(&mut self, attempt: usize, signal: Signal) {
+        let report = self.helper.lock().unwrap().reports[attempt].clone();
+        (report.lock().unwrap())(signal);
+        self.draw();
+    }
+
+    fn say(&mut self, signal: Signal) {
+        let last = self.helper.lock().unwrap().reports.len() - 1;
+        self.say_as(last, signal);
+    }
+
+    fn ask(&mut self, echo: bool) {
+        self.say(Signal::Prompt {
+            text: "Password: ".into(),
+            echo,
+        });
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.prompt.input(Event::Text(text.into()));
+        self.draw();
+    }
+
+    fn key(&mut self, key: KeyName) {
+        for down in [true, false] {
+            self.prompt.input(Event::Key {
+                key,
+                down,
+                mods: Mods::default(),
+                repeat: false,
+            });
+        }
+        self.draw();
+    }
+
+    fn click(&mut self, id: glass_bench::widgets::Id) {
+        let (x, y) = self.prompt.ui().responses.get(id).rect.center();
+        self.prompt.input(Event::PointerMoved(Point { x, y }));
+        self.draw();
+        for down in [true, false] {
+            self.prompt.input(Event::PointerButton {
+                button: Button::Left,
+                down,
+            });
+            self.draw();
+        }
+    }
+
+    fn shows(&self, text: &str) -> bool {
+        self.drawn.iter().any(|t| t.contains(text))
+    }
+
+    fn answers(&self) -> Vec<String> {
+        self.helper.lock().unwrap().answers.clone()
+    }
+
+    fn outcome(&self) -> Option<Outcome> {
+        self.prompt.flow_state().outcome()
+    }
+}
+
+#[test]
+fn a_typed_secret_is_masked_sent_once_and_cleared() {
+    let mut rig = Rig::new(1);
+    assert!(rig.shows("Waiting for the system"));
+    rig.ask(false);
+    assert!(rig.shows("Password") && rig.shows("canary-message"));
+    rig.type_text("canary-secret");
+    assert_eq!(rig.prompt.typed(), 13);
+    assert!(!rig.shows("canary-secret"));
+    rig.key(KeyName::Enter);
+    assert_eq!(rig.answers(), ["canary-secret"]);
+    assert_eq!(rig.prompt.typed(), 0);
+    assert!(rig.shows("Checking"));
+    rig.key(KeyName::Enter);
+    assert_eq!(rig.answers().len(), 1);
+    rig.say(Signal::Done(true));
+    assert_eq!(rig.outcome(), Some(Outcome::Authenticated));
+    assert_eq!(rig.prompt.flow(), Run::Exit);
+}
+
+#[test]
+fn a_wrong_answer_starts_again_and_says_so() {
+    let mut rig = Rig::new(1);
+    rig.ask(false);
+    rig.type_text("wrong");
+    rig.key(KeyName::Enter);
+    rig.say(Signal::Done(false));
+    assert!(rig.shows(auth_agent::flow::WRONG));
+    assert_eq!(rig.helper.lock().unwrap().started.len(), 2);
+    rig.say_as(0, Signal::Done(true));
+    assert_eq!(rig.outcome(), None);
+    rig.ask(false);
+    assert!(rig.shows(auth_agent::flow::WRONG));
+}
+
+#[test]
+fn a_refusal_before_any_question_waits_for_the_user() {
+    let mut rig = Rig::new(1);
+    rig.say(Signal::Done(false));
+    assert_eq!(rig.helper.lock().unwrap().started.len(), 1);
+    assert!(rig.shows("Try again"));
+    rig.key(KeyName::Enter);
+    assert_eq!(rig.helper.lock().unwrap().started.len(), 2);
+}
+
+#[test]
+fn fingerprint_messages_from_pam_are_shown() {
+    let mut rig = Rig::new(1);
+    rig.say(Signal::Info("Place your finger on the reader".into()));
+    assert!(rig.shows("Place your finger on the reader"));
+    rig.say(Signal::Error("Failed to match fingerprint".into()));
+    assert!(rig.shows("Failed to match fingerprint"));
+    rig.say(Signal::Done(true));
+    assert_eq!(rig.outcome(), Some(Outcome::Authenticated));
+}
+
+#[test]
+fn a_visible_question_shows_what_is_typed() {
+    let mut rig = Rig::new(1);
+    rig.ask(true);
+    rig.type_text("123456");
+    assert!(rig.shows("123456"));
+}
+
+#[test]
+fn escape_and_cancel_dismiss() {
+    let mut rig = Rig::new(1);
+    rig.key(KeyName::Escape);
+    assert_eq!(rig.outcome(), Some(Outcome::Dismissed));
+    let mut rig = Rig::new(1);
+    rig.ask(false);
+    rig.click(cancel_button());
+    assert_eq!(rig.outcome(), Some(Outcome::Dismissed));
+    assert!(rig.answers().is_empty());
+}
+
+#[test]
+fn the_button_sends_the_secret() {
+    let mut rig = Rig::new(1);
+    rig.ask(false);
+    rig.type_text("abc");
+    rig.click(accept_button());
+    assert_eq!(rig.answers(), ["abc"]);
+}
+
+#[test]
+fn another_identity_restarts_with_an_empty_field() {
+    let mut rig = Rig::new(2);
+    rig.ask(false);
+    rig.type_text("abc");
+    rig.click(user_button(1));
+    assert_eq!(rig.helper.lock().unwrap().started, [1000, 1001]);
+    assert_eq!(rig.prompt.typed(), 0);
+    rig.key(KeyName::Tab);
+    assert_eq!(rig.helper.lock().unwrap().started, [1000, 1001, 1000]);
+}
+
+#[test]
+fn withdrawal_by_polkit_closes_the_prompt() {
+    let mut rig = Rig::new(1);
+    rig.inbox.post(Message::Withdrawn);
+    assert!(rig.prompt.needs_redraw());
+    rig.draw();
+    assert_eq!(rig.outcome(), Some(Outcome::Withdrawn));
+}
+
+#[test]
+fn every_control_fits_inside_the_surface() {
+    for (users, width) in [(1, 460), (3, 460), (7, 460), (1, 374), (3, 374), (7, 374)] {
+        let mut rig = Rig::wide(users, width);
+        rig.say(Signal::Error("a long message from a PAM module ".repeat(6)));
+        rig.ask(false);
+        let buttons = (0..users).filter(|_| users > 1).map(user_button);
+        for id in buttons.chain([cancel_button(), accept_button()]) {
+            let r = rig.prompt.ui().responses.get(id).rect;
+            assert!(
+                r.h > 0.0 && r.bottom() <= rig.size.1 as f32 && r.right() <= rig.size.0 as f32,
+                "{users} users: {r:?} in {:?}",
+                rig.size
+            );
+        }
+    }
+}
+
+#[test]
+fn typed_secrets_and_cookies_never_reach_the_log_even_at_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = Log::start(dir.path(), "canary").unwrap();
+    log.set_level("trace").unwrap();
+    let mut rig = Rig::new(2);
+    rig.say(Signal::Info("canary-info".into()));
+    rig.ask(false);
+    rig.type_text("canary-secret");
+    rig.key(KeyName::Enter);
+    rig.say(Signal::Done(false));
+    rig.ask(true);
+    rig.type_text("canary-visible-answer");
+    rig.key(KeyName::Enter);
+    rig.say(Signal::Done(true));
+    log::trace!("the log is at trace");
+    log::logger().flush();
+    let written: String = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    assert!(written.contains("the log is at trace"));
+    for canary in [
+        "canary-secret",
+        "canary-visible-answer",
+        "canary-cookie",
+        "canary-info",
+        "canary-message",
+        "canary-command",
+    ] {
+        assert!(!written.contains(canary), "{canary} is in the log");
+    }
+}

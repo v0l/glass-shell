@@ -10,7 +10,7 @@ pub const REVISION: &str =
     git_version::git_version!(args = ["--always", "--dirty"], fallback = "unknown");
 
 const QUIET: &str = "wgpu_core=warn, wgpu_hal=warn, naga=warn";
-const LOGS_SCREEN_TEXT: &str = "cosmic_text=info";
+const LOGS_CONTENT: &str = "cosmic_text=info, zbus=warn, tracing=warn";
 const ROTATE_BYTES: u64 = 1 << 20;
 const KEPT_FILES: usize = 3;
 
@@ -20,7 +20,7 @@ pub struct Log {
 }
 
 fn spec(level: &str) -> String {
-    format!("{QUIET}, {level}, {LOGS_SCREEN_TEXT}")
+    format!("{QUIET}, {level}, {LOGS_CONTENT}")
 }
 
 impl Log {

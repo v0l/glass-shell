@@ -8,6 +8,7 @@ const HOVER_ALPHA: f32 = 0.1;
 const HAIRLINE_DP: f32 = 1.0;
 pub const EDGE_ALPHA: f32 = 0.28;
 pub const RULE_ALPHA: f32 = 0.14;
+pub const EDGE_GAP: i32 = 8;
 
 pub fn hairline(factor: f32) -> f32 {
     (HAIRLINE_DP * factor).round().max(1.0)

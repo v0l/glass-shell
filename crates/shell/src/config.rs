@@ -22,6 +22,7 @@ fn migrations() -> Migrations<'static> {
 pub struct Settings {
     pub log: LogSettings,
     pub launcher: LauncherSettings,
+    pub auth: AuthSettings,
     pub theme: toml::Table,
 }
 
@@ -39,6 +40,18 @@ pub struct LauncherSettings {
     pub terminal: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthSettings {
+    pub width: u32,
+}
+
+impl Default for AuthSettings {
+    fn default() -> AuthSettings {
+        Settings::default().auth
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
@@ -50,6 +63,7 @@ impl Default for Settings {
                 rows: 8,
                 terminal: Vec::new(),
             },
+            auth: AuthSettings { width: 460 },
             theme: toml::Table::new(),
         }
     }
@@ -77,6 +91,9 @@ impl Settings {
     fn check(&self) -> Result<()> {
         if self.launcher.width == 0 || self.launcher.rows == 0 {
             bail!("launcher.width and launcher.rows must be at least 1");
+        }
+        if self.auth.width == 0 {
+            bail!("auth.width must be at least 1");
         }
         self.log
             .level
@@ -374,6 +391,7 @@ mod tests {
         for (key, value) in [
             ("launcher.rows", "0"),
             ("launcher.width", "0"),
+            ("auth.width", "0"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),

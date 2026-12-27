@@ -1,13 +1,14 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`: an app launcher with a dmenu mode that replaces wmenu.
+A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`: an app launcher with a dmenu mode that replaces wmenu, and `auth-agent`: the polkit password prompt that replaces hyprpolkitagent.
 
 ## Build and install
 
-Needs a Rust toolchain, the libwayland and libxkbcommon development packages, and a compositor with the wlr layer shell.
+Needs a Rust toolchain, the libwayland, libxkbcommon, libpolkit-agent-1 and libpolkit-gobject-1 development packages (`libpolkit-agent-1-dev libpolkit-gobject-1-dev` on Debian), and a compositor with the wlr layer shell.
 
 ```
 cargo install --path crates/launcher
+cargo install --path crates/auth-agent
 ```
 
 ## Run
@@ -27,9 +28,19 @@ $menu = launcher
 bind = $mainMod SHIFT, V, exec, cliphist list | launcher --dmenu -l 10 | cliphist decode | wl-copy
 ```
 
+## Password prompt
+
+Start `auth-agent` once per login, in place of hyprpolkitagent (polkit takes one agent per session):
+
+```
+exec-once = auth-agent
+```
+
+It asks whatever PAM asks, so fingerprint works when `/etc/pam.d/polkit-1` has it. Enter sends, Esc cancels, Tab switches user. `auth-agent check` shows the session and the PAM lines, `auth-agent --headless` answers requests on the terminal, one line per answer, and `auth-agent config` works like the launcher's.
+
 ## Settings
 
-`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store. After that use `launcher config list`, `get`, `set`, `unset`, `import` and `export`.
+`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list`, `get`, `set`, `unset`, `import` and `export`.
 
 ```toml
 [log]
@@ -40,6 +51,9 @@ width = 560                  # logical pixels
 rows = 8
 terminal = ["foot"]          # command prefix for terminal apps, else $TERMINAL or xdg-terminal-exec
 
+[auth]
+width = 460                  # password prompt, logical pixels
+
 [theme.colors]
 accent = "#f0b453"           # any glass_bench theme table
 ```
@@ -48,4 +62,4 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 ## Libraries
 
-`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`.
+`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`. The prompt talks to polkit through `zbus_polkit` (the D-Bus agent) and `polkit-agent` (libpolkit-agent's own helper session, so the helper protocol stays polkit's), and uses `zeroize` for the answers and cookies it holds.
