@@ -125,6 +125,14 @@ fn text(value: &CStr) -> String {
     value.to_string_lossy().into_owned()
 }
 
+const COOKIE_BYTES: usize = 256;
+
+fn cookie(found: Option<Vec<u8>>) -> Vec<u8> {
+    let mut cookie = found.unwrap_or_default();
+    cookie.resize(COOKIE_BYTES, 0);
+    cookie
+}
+
 struct Pulse {
     sock: BufReader<UnixStream>,
     version: u16,
@@ -137,9 +145,7 @@ impl Pulse {
         let sock =
             UnixStream::connect(&path).with_context(|| format!("connect to {}", path.display()))?;
         sock.set_read_timeout(Some(REPLY_TIMEOUT))?;
-        let cookie = pulseaudio::cookie_path_from_env()
-            .and_then(|p| std::fs::read(p).ok())
-            .unwrap_or_default();
+        let cookie = cookie(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()));
         let mut pulse = Pulse {
             sock: BufReader::new(sock),
             version: protocol::MAX_VERSION,
@@ -376,6 +382,14 @@ mod tests {
         assert_eq!(half, volume(&[40, 20]));
         assert_eq!(percent_of(&at_percent(&volume(&[0, 0]), 30)), 30);
         assert_eq!(percent_of(&ChannelVolume::empty()), 0);
+    }
+
+    #[test]
+    fn a_missing_or_wrong_sized_cookie_is_sent_at_the_protocol_length() {
+        assert_eq!(cookie(None), [0; COOKIE_BYTES]);
+        assert_eq!(cookie(Some(Vec::new())), [0; COOKIE_BYTES]);
+        assert_eq!(cookie(Some(vec![7; 300])), [7; COOKIE_BYTES]);
+        assert_eq!(cookie(Some(vec![9; COOKIE_BYTES])), [9; COOKIE_BYTES]);
     }
 
     #[test]
