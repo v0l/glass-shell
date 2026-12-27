@@ -9,6 +9,7 @@ version = "0.1.0"
 [workspace.dependencies]
 glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "4a14c73", features = ["layer-shell", "bundled-fonts", "toml"] }
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
