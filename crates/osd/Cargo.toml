@@ -1,0 +1,20 @@
+[package]
+name = "osd"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+glass-shell = { path = "../shell" }
+glass_bench.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+netlink-sys = "0.9"
+kobject-uevent = "0.2"
+libc = "0.2"
+
+[dev-dependencies]
+glass_bench = { workspace = true, features = ["check"] }
+tempfile = "3"

@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
+A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon), `osd` (the overlay for volume, microphone mute and brightness) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
 
 ## Build and install
 
@@ -9,6 +9,7 @@ Needs a Rust toolchain, the libwayland, libxkbcommon, libpolkit-agent-1 and libp
 ```
 cargo install --path crates/launcher
 cargo install --path crates/bar
+cargo install --path crates/osd
 cargo install --path crates/notifications
 cargo install --path crates/auth-agent
 ```
@@ -39,6 +40,15 @@ exec-once = auth-agent
 ```
 
 It asks whatever PAM asks, so fingerprint works when `/etc/pam.d/polkit-1` has it. Enter sends, Esc cancels, Tab switches user. `auth-agent check` shows the session and the PAM lines, `auth-agent --headless` answers requests on the terminal, one line per answer, and `auth-agent config` works like the launcher's.
+
+## Overlay
+
+```
+osd                      # run until killed, show a card on each change
+osd --help               # headless commands: read, watch, show, check, config
+```
+
+It needs a PulseAudio compatible sound server (PipeWire with pipewire-pulse) and reads the backlight from `/sys/class/backlight`. It only reads, so keep your volume and brightness key bindings. A click hides the card. In Hyprland: `exec-once = osd`.
 
 ## Notifications
 
@@ -81,7 +91,7 @@ mixer = ["pavucontrol"]
 
 ## Settings
 
-`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list`, `get`, `set`, `unset`, `import` and `export`.
+`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list` (or `osd config list`), `get`, `set`, `unset`, `import` and `export`.
 
 ```toml
 [log]
@@ -94,6 +104,12 @@ terminal = ["foot"]          # command prefix for terminal apps, else $TERMINAL 
 
 [auth]
 width = 460                  # password prompt, logical pixels
+
+[osd]
+width = 320                  # logical pixels
+margin = 64                  # distance from the bottom edge
+timeout_ms = 1500
+backlight = ""               # device name, empty picks firmware, then platform, then raw
 
 [notifications]
 width = 380                  # logical pixels
@@ -116,3 +132,5 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, the clipboard from `wl-clipboard-rs`.
 
 The prompt talks to polkit through `zbus_polkit` (the D-Bus agent) and `polkit-agent` (libpolkit-agent's own helper session, so the helper protocol stays polkit's), and uses `zeroize` for the answers and cookies it holds.
+
+The overlay reads sound through the same client as the bar, and follows the backlight with `netlink-sys` and `kobject-uevent`.
