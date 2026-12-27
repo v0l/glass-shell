@@ -1,11 +1,10 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::nav::NavStack;
 use glass_bench::layer_run::{
-    self, Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target,
-    WindowApp,
+    Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
 };
 use glass_bench::widgets::{
     Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
@@ -13,6 +12,7 @@ use glass_bench::widgets::{
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::{self, scale};
 use glass_shell::config::BarSettings;
+use glass_shell::popup::{self, Closer, Surface};
 use glass_shell::theme::{Panel, marked_row};
 use jiff::civil::Date;
 
@@ -176,7 +176,6 @@ pub struct Popup {
     month: i32,
     seen: Option<u64>,
     watch: Option<u64>,
-    close: Arc<AtomicBool>,
     closed: bool,
 }
 
@@ -188,7 +187,6 @@ impl Popup {
         runner: Runner,
         settings: BarSettings,
         today: Date,
-        close: Arc<AtomicBool>,
     ) -> Popup {
         let shown = lines(&kind, &hub.snapshot(), &settings, today, 0);
         Popup {
@@ -204,7 +202,6 @@ impl Popup {
             month: 0,
             seen: None,
             watch: None,
-            close,
             closed: false,
         }
     }
@@ -352,7 +349,7 @@ impl WindowApp for Popup {
     }
 
     fn flow(&self) -> Flow {
-        if self.closed || self.close.load(Ordering::Acquire) {
+        if self.closed {
             Flow::Exit
         } else {
             Flow::Continue
@@ -376,50 +373,8 @@ pub fn placement(center: f32, width: u32, bar_width: f32) -> i32 {
 struct Open {
     kind: Kind,
     output: String,
-    close: Arc<AtomicBool>,
+    closer: Closer,
     done: Arc<AtomicBool>,
-    wake: Arc<Mutex<Option<Wake>>>,
-}
-
-impl Open {
-    fn shut(&self) {
-        self.close.store(true, Ordering::Release);
-        if let Some(wake) = self.wake.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            wake();
-        }
-    }
-}
-
-struct Waker {
-    popup: Popup,
-    slot: Arc<Mutex<Option<Wake>>>,
-}
-
-impl WindowApp for Waker {
-    fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
-        self.popup.resized(width, height, scale_factor);
-    }
-
-    fn input(&mut self, event: Event) {
-        self.popup.input(event);
-    }
-
-    fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
-        self.popup.frame(r, dt, width, height)
-    }
-
-    fn needs_redraw(&self) -> bool {
-        self.popup.needs_redraw()
-    }
-
-    fn set_wake(&mut self, wake: Wake) {
-        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake.clone());
-        self.popup.set_wake(wake);
-    }
-
-    fn flow(&self) -> Flow {
-        self.popup.flow()
-    }
 }
 
 pub struct Popups {
@@ -452,7 +407,7 @@ impl Popups {
     pub fn toggle(&mut self, request: Option<Request>) {
         let open = self.open.take().filter(|o| !o.done.load(Ordering::Acquire));
         if let Some(open) = &open {
-            open.shut();
+            open.closer.ask();
         }
         let Some(request) = request else { return };
         if open.is_some_and(|o| o.kind == request.kind && o.output == request.output) {
@@ -493,11 +448,14 @@ impl Popups {
         let open = Open {
             kind: request.kind.clone(),
             output: request.output.clone(),
-            close: Arc::default(),
+            closer: Closer::default(),
             done: Arc::default(),
-            wake: Arc::default(),
         };
-        let (close, done, wake) = (open.close.clone(), open.done.clone(), open.wake.clone());
+        let (closer, done) = (open.closer.clone(), open.done.clone());
+        let surface = match request.kind {
+            Kind::Menu(_) => Surface::TrayMenu,
+            _ => Surface::BarPanel,
+        };
         let (look, hub, runner) = (self.look, self.hub.clone(), self.runner.clone());
         let (settings, software) = (self.settings.clone(), self.software);
         let kind = request.kind;
@@ -507,26 +465,22 @@ impl Popups {
                 let made = Arc::new(AtomicBool::new(false));
                 let seen = made.clone();
                 let (kind, hub, runner) = (kind.clone(), hub.clone(), runner.clone());
-                let (settings, close, wake) = (settings.clone(), close.clone(), wake.clone());
+                let settings = settings.clone();
                 let options = Options {
                     title: "bar-panel".into(),
                     software,
                     ..Options::default()
                 };
-                let run = layer_run::run(layer.clone(), options, move |_| {
+                let run = popup::run(surface, layer.clone(), options, closer.clone(), move |_| {
                     seen.store(true, Ordering::Release);
-                    Waker {
-                        popup: Popup::new(
-                            look,
-                            kind.clone(),
-                            hub.clone(),
-                            runner.clone(),
-                            settings.clone(),
-                            today,
-                            close.clone(),
-                        ),
-                        slot: wake.clone(),
-                    }
+                    Popup::new(
+                        look,
+                        kind.clone(),
+                        hub.clone(),
+                        runner.clone(),
+                        settings.clone(),
+                        today,
+                    )
                 });
                 (run, made.load(Ordering::Acquire))
             });

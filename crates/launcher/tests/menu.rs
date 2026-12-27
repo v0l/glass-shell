@@ -146,6 +146,16 @@ fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
 }
 
 #[test]
+fn the_menu_closes_when_asked() {
+    let mut r = rig(&["one"], 4, 400, 1.0, None);
+    let closer = glass_shell::popup::Closer::default();
+    closer.ask();
+    closer.deliver(&mut r.menu);
+    r.settle();
+    assert_eq!(r.menu.flow(), glass_bench::layer_run::Flow::Exit);
+}
+
+#[test]
 fn escape_cancels_without_taking_anything() {
     let mut r = rig(&NAMES, 8, 560, 1.0, None);
     r.typed("fi");

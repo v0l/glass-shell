@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::logging::REVISION;
+use glass_shell::popup::{self, Closer, Surface};
 use glass_shell::theme::{self, EDGE_GAP};
 use launcher::apps::{Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, terminal};
@@ -308,15 +309,21 @@ fn show(
             software,
             ..Options::default()
         };
-        let done = layer_run::run(layer(size), options, move |_| {
-            seen.set(true);
-            let accept = accept.clone();
-            let accept: Accept = Box::new(move |c| (accept.borrow_mut())(c));
-            Menu::new(look, rows.clone(), words.clone(), accept)
-        });
+        let done = popup::run(
+            Surface::Launcher,
+            layer(size),
+            options,
+            Closer::default(),
+            move |_| {
+                seen.set(true);
+                let accept = accept.clone();
+                let accept: Accept = Box::new(move |c| (accept.borrow_mut())(c));
+                Menu::new(look, rows.clone(), words.clone(), accept)
+            },
+        );
         (done, made.get())
     })?;
-    let outcome = finished.apps.first().and_then(Menu::outcome).cloned();
+    let outcome = finished.apps.first().and_then(|d| d.app.outcome()).cloned();
     Ok(outcome.unwrap_or(Outcome::Cancelled))
 }
 

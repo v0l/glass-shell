@@ -225,10 +225,10 @@ fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> 
         Reading::Ready(Some(battery)) => {
             let mut text = format!("{}%", battery.percent);
             if hovered == Some(&Chip::Battery) {
-                let more = battery
-                    .remaining()
-                    .unwrap_or_else(|| battery.flow.words().into());
-                text = format!("{text}  {more}");
+                text = format!("{text}  {}", battery.flow.words());
+                if let Some(remaining) = battery.remaining() {
+                    text = format!("{text}  {remaining}");
+                }
             }
             right.push(Seen::new(Chip::Battery, text).icon());
         }

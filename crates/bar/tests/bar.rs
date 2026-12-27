@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, channel};
 
 use bar::command::{Command, Runner};
@@ -417,7 +416,7 @@ fn the_wheel_steps_workspaces_and_volume() {
 fn hovering_the_battery_shows_the_time_left() {
     let mut b = bar(1280, 1.0, "A");
     b.point(&Chip::Battery);
-    assert!(b.texts().iter().any(|t| t == "21%  1h 1m left"));
+    assert!(b.texts().iter().any(|t| t == "21%  On battery  1h 1m left"));
 }
 
 #[test]
@@ -454,15 +453,7 @@ fn panel(kind: Kind, scale: f32) -> Panel {
     let (send, ran) = channel();
     let count = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0).len();
     let size = (settings.panel_width, height_of(&look, count));
-    let mut popup = Popup::new(
-        look,
-        kind,
-        hub,
-        Runner::to(send),
-        settings,
-        now().date(),
-        Arc::new(AtomicBool::new(false)),
-    );
+    let mut popup = Popup::new(look, kind, hub, Runner::to(send), settings, now().date());
     popup.resized(
         (size.0 as f32 * scale).round() as u32,
         (size.1 as f32 * scale).round() as u32,
@@ -574,6 +565,25 @@ fn the_network_panel_copies_an_address() {
             text: "10.100.2.139".into()
         }]
     );
+}
+
+#[test]
+fn every_panel_and_tray_menu_closes_when_asked() {
+    let kinds = [
+        Kind::Network,
+        Kind::Volume,
+        Kind::Calendar,
+        Kind::Menu("gone".into()),
+    ];
+    for kind in kinds {
+        let mut p = panel(kind.clone(), 1.0);
+        assert_eq!(p.popup.flow(), Run::Continue, "{kind:?}");
+        let closer = glass_shell::popup::Closer::default();
+        closer.ask();
+        closer.deliver(&mut p.popup);
+        p.settle();
+        assert_eq!(p.popup.flow(), Run::Exit, "{kind:?}");
+    }
 }
 
 #[test]

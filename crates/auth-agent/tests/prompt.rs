@@ -224,6 +224,16 @@ fn a_visible_question_shows_what_is_typed() {
 }
 
 #[test]
+fn the_prompt_closes_when_asked() {
+    let mut rig = Rig::new(1);
+    let closer = glass_shell::popup::Closer::default();
+    closer.ask();
+    closer.deliver(&mut rig.prompt);
+    rig.draw();
+    assert_eq!(rig.outcome(), Some(Outcome::Dismissed));
+}
+
+#[test]
 fn escape_and_cancel_dismiss() {
     let mut rig = Rig::new(1);
     rig.key(KeyName::Escape);
