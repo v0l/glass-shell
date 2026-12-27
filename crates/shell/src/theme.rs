@@ -4,11 +4,11 @@ use glass_bench::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
 use glass_bench::ui::look::{Look, Surface};
 
 const DESKTOP: &str = include_str!("../theme.toml");
-const HOVER_ALPHA: f32 = 0.1;
+pub const HOVER_ALPHA: f32 = 0.1;
+pub const EDGE_GAP: i32 = 8;
 const HAIRLINE_DP: f32 = 1.0;
 pub const EDGE_ALPHA: f32 = 0.28;
 pub const RULE_ALPHA: f32 = 0.14;
-pub const EDGE_GAP: i32 = 8;
 
 pub fn hairline(factor: f32) -> f32 {
     (HAIRLINE_DP * factor).round().max(1.0)
