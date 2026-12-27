@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`: an app launcher with a dmenu mode that replaces wmenu, and `auth-agent`: the polkit password prompt that replaces hyprpolkitagent.
+A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher`, an app launcher with a dmenu mode that replaces wmenu, `bar`, a top bar, and `auth-agent`, the polkit password prompt that replaces hyprpolkitagent.
 
 ## Build and install
 
@@ -8,6 +8,7 @@ Needs a Rust toolchain, the libwayland, libxkbcommon, libpolkit-agent-1 and libp
 
 ```
 cargo install --path crates/launcher
+cargo install --path crates/bar
 cargo install --path crates/auth-agent
 ```
 
@@ -38,6 +39,30 @@ exec-once = auth-agent
 
 It asks whatever PAM asks, so fingerprint works when `/etc/pam.d/polkit-1` has it. Enter sends, Esc cancels, Tab switches user. `auth-agent check` shows the session and the PAM lines, `auth-agent --headless` answers requests on the terminal, one line per answer, and `auth-agent config` works like the launcher's.
 
+## Bar
+
+```
+bar                      # one bar per output
+bar check                # what each item read; --surface also maps the bar
+bar panel volume         # the lines a panel shows: calendar, volume, network, menu ADDRESS
+bar do mute sink:NAME    # what a click does; bar do --help lists them
+```
+
+It shows workspaces and the window title (Hyprland), tray, network, volume, battery and clock. Click the clock, network or volume for a panel. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, middle click volume to mute, hover the battery for the time left.
+
+In Hyprland: `exec-once = bar`. Run it instead of the Quickshell bar, not beside it, because only one of them can own the tray.
+
+```toml
+[bar]
+height = 34
+clock = "%a %-d %b  %H:%M:%S"
+volume_step = 2
+volume_max = 150
+panel_width = 340
+network_editor = ["nm-connection-editor"]
+mixer = ["pavucontrol"]
+```
+
 ## Settings
 
 `~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list`, `get`, `set`, `unset`, `import` and `export`.
@@ -62,4 +87,8 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 ## Libraries
 
-`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`. The prompt talks to polkit through `zbus_polkit` (the D-Bus agent) and `polkit-agent` (libpolkit-agent's own helper session, so the helper protocol stays polkit's), and uses `zeroize` for the answers and cookies it holds.
+`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`.
+
+The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, the clipboard from `wl-clipboard-rs`.
+
+The prompt talks to polkit through `zbus_polkit` (the D-Bus agent) and `polkit-agent` (libpolkit-agent's own helper session, so the helper protocol stays polkit's), and uses `zeroize` for the answers and cookies it holds.

@@ -19,9 +19,47 @@ pub fn theme(overrides: &str) -> Result<Theme> {
     Theme::from_toml(base, overrides).map_err(|e| anyhow!("theme setting: {e}"))
 }
 
+fn fill(tone: Tone, a: f32) -> Stack {
+    Stack::new().with(Fx::Fill { tone, a })
+}
+
+fn ringed(stack: Stack) -> Stack {
+    stack.with(Fx::Border {
+        tone: Tone::Paper,
+        w: HAIRLINE_DP * 2.0,
+        a: 1.0,
+        grow: 0.0,
+    })
+}
+
+pub fn marked_row() -> SurfaceStyle {
+    let picked = fill(Tone::Accent, 1.0);
+    SurfaceStyle::new(Stack::new())
+        .active(picked)
+        .focus(ringed(picked))
+}
+
+pub fn pointer_look(overrides: &str) -> Result<Look> {
+    let mut look = look(overrides)?;
+    let faint = fill(Tone::Paper, HOVER_ALPHA);
+    look.set(
+        Surface::Row,
+        SurfaceStyle::new(Stack::new())
+            .hover(faint)
+            .active(fill(Tone::Accent, 1.0))
+            .focus(ringed(Stack::new())),
+    );
+    look.set(
+        Surface::Pill,
+        SurfaceStyle::new(faint)
+            .hover(fill(Tone::Paper, HOVER_ALPHA * 2.0))
+            .focus(ringed(faint)),
+    );
+    Ok(look)
+}
+
 pub fn look(overrides: &str) -> Result<Look> {
     let mut look = Look::from_theme(theme(overrides)?);
-    let fill = |tone, a| Stack::new().with(Fx::Fill { tone, a });
     let picked = fill(Tone::Accent, 1.0);
     look.set(Surface::Field, SurfaceStyle::new(Stack::new()));
     look.set(

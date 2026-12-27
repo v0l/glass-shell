@@ -1,0 +1,112 @@
+use std::io::{Read, Write};
+use std::os::unix::net::UnixListener;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_bar"))
+        .args(args)
+        .env_clear()
+        .env("HOME", root)
+        .env("PATH", "/usr/bin:/bin")
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("XDG_RUNTIME_DIR", root)
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+        .env("HYPRLAND_INSTANCE_SIGNATURE", "fake")
+        .env("GLASS_SHELL_LOG", "trace")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn answer(request: &str) -> String {
+    let json = request.trim_start_matches("j/").trim_end();
+    let workspace = |id: i32| {
+        format!(
+            r#"{{"id":{id},"name":"{id}","monitor":"DP-9","monitorID":0,"windows":1,"hasfullscreen":false,"lastwindow":"0xabc","lastwindowtitle":"canary-title"}}"#
+        )
+    };
+    match json {
+        "monitors all" => r#"[{"id":0,"name":"DP-9","description":"d","make":"m","model":"m","serial":"","width":1920,"height":1080,"refreshRate":60.0,"x":0,"y":0,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":0,"name":""},"reserved":[0,0,0,0],"scale":1.0,"transform":0,"focused":true,"dpmsStatus":true,"vrr":false,"disabled":false}]"#.into(),
+        "workspaces" => format!("[{},{}]", workspace(2), workspace(1)),
+        "activewindow" => r#"{"address":"0xabc","mapped":true,"hidden":false,"at":[0,0],"size":[1,1],"workspace":{"id":2,"name":"2"},"floating":false,"fullscreen":0,"fullscreenClient":0,"monitor":0,"class":"c","title":"canary-title","initialClass":"c","initialTitle":"c","pid":1,"xwayland":false,"pinned":false,"grouped":[],"tags":[],"swallowing":"0x0","focusHistoryID":0}"#.into(),
+        _ => "ok".into(),
+    }
+}
+
+fn fake_hyprland(root: &Path) -> Arc<Mutex<Vec<String>>> {
+    let dir = root.join("hypr/fake");
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = UnixListener::bind(dir.join(".socket.sock")).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buffer = [0u8; 4096];
+            let n = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
+            log.lock().unwrap().push(request.clone());
+            stream.write_all(answer(&request).as_bytes()).unwrap();
+        }
+    });
+    seen
+}
+
+#[test]
+fn check_prints_what_each_item_read_and_fails_for_the_ones_it_could_not() {
+    let root = tempfile::tempdir().unwrap();
+    fake_hyprland(root.path());
+    let out = run(root.path(), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    for want in [
+        "desktop\tmonitor DP-9 shows 2, focused",
+        "desktop\tworkspace 1 on DP-9 with 1 windows",
+        "desktop\ttitle \"canary-title\"",
+        "tray\tfailed:",
+        "network\tdefault route",
+        "audio\tfailed:",
+        "battery\tfailed:",
+        "clock\t",
+    ] {
+        assert!(text.contains(want), "{want:?} missing from\n{text}");
+    }
+    assert_eq!(out.status.code(), Some(2));
+    let json = run(root.path(), &["check", "--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["items"]["desktop"]["ready"]["title"], "canary-title");
+    let logs = root.path().join("data/glass-shell/logs/bar_rCURRENT.log");
+    let log = std::fs::read_to_string(logs).unwrap();
+    assert!(log.contains("bar 0.1.0"), "{log}");
+}
+
+#[test]
+fn do_asks_hyprland_and_keeps_copied_text_out_of_the_log() {
+    let root = tempfile::tempdir().unwrap();
+    let seen = fake_hyprland(root.path());
+    assert!(run(root.path(), &["do", "workspace", "3"]).status.success());
+    assert!(
+        run(root.path(), &["do", "workspace-step", "-1"])
+            .status
+            .success()
+    );
+    let asked = seen.lock().unwrap().join("\n");
+    assert!(asked.contains("dispatch workspace 3"), "{asked}");
+    assert!(asked.contains("dispatch workspace e-1"), "{asked}");
+    let copy = run(root.path(), &["do", "copy", "canary-secret"]);
+    assert_eq!(copy.status.code(), Some(2));
+    let logs = root.path().join("data/glass-shell/logs/bar_rCURRENT.log");
+    let log = std::fs::read_to_string(logs).unwrap();
+    assert!(!log.contains("canary-secret"), "{log}");
+}
+
+#[test]
+fn an_unknown_argument_never_starts_the_bar() {
+    let root = tempfile::tempdir().unwrap();
+    assert_eq!(run(root.path(), &["--nope"]).status.code(), Some(2));
+    assert!(run(root.path(), &["--help"]).status.success());
+    assert!(!root.path().join("data").exists());
+}
