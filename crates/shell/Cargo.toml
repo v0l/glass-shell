@@ -10,6 +10,7 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+clap = { workspace = true }
 xdg = "3"
 flexi_logger = "0.32"
 log-panics = { version = "2", features = ["with-backtrace"] }

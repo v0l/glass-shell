@@ -8,9 +8,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
-use glass_shell::config::{Settings, Store, parse_value};
-use glass_shell::logging::{Log, REVISION};
-use glass_shell::paths::Paths;
+use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
+use glass_shell::logging::REVISION;
 use glass_shell::theme;
 use launcher::apps::{Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, terminal};
@@ -18,7 +17,6 @@ use launcher::matching::{Searchable, rank};
 use launcher::menu::{Accept, Choice, Menu, Outcome, Row, Words, surface_size};
 
 const NOTHING: u8 = 1;
-const FAILED: u8 = 2;
 const EDGE_GAP: i32 = 8;
 
 #[derive(Parser)]
@@ -73,68 +71,18 @@ enum Verb {
     Config(ConfigVerb),
 }
 
-#[derive(Subcommand)]
-enum ConfigVerb {
-    List,
-    Get { key: String },
-    Set { key: String, value: String },
-    Unset { key: String },
-    Export,
-    Import { file: PathBuf },
-}
-
-struct Session {
-    paths: Paths,
-    store: Store,
-    settings: Settings,
-    json: bool,
-}
-
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    match run(cli) {
-        Ok(code) => ExitCode::from(code),
-        Err(e) => {
-            if log::log_enabled!(log::Level::Error) {
-                log::error!("{e:#}");
-                log::logger().flush();
-            } else {
-                eprintln!("launcher: {e:#}");
-            }
-            ExitCode::from(FAILED)
-        }
-    }
+    app::exit("launcher", run(Cli::parse()))
 }
 
 fn run(cli: Cli) -> Result<u8> {
     let started = Instant::now();
-    let paths = Paths::discover(cli.config.clone())?;
-    let log = Log::start(&paths.logs, "launcher")?;
-    log::info!(
-        "launcher {} ({REVISION}) on {} {}, seed {}, store {}, logs {}",
+    let cx = app::start(
+        "launcher",
         env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        paths.seed.display(),
-        paths.store.display(),
-        paths.logs.display()
-    );
-    let store = Store::open(&paths.store, &paths.seed)?;
-    if let Some(why) = &store.seed_error {
-        log::error!("{why}");
-    }
-    if store.seeded_now {
-        log::info!("settings read from {}", paths.seed.display());
-    }
-    let settings = store.settings().context("read the settings")?;
-    log.set_level(&settings.log.level)?;
-    log::info!("settings {settings:?}");
-    let cx = Session {
-        paths,
-        store,
-        settings,
-        json: cli.json,
-    };
+        cli.config.clone(),
+        cli.json,
+    )?;
     let code = match cli.command {
         None if cli.dmenu => dmenu(&cx, cli.prompt, cli.lines, cli.software),
         None => apps_menu(&cx, cli.lines, cli.software),
@@ -164,15 +112,6 @@ fn catalog(env: &Env) -> Catalog {
 fn chosen_terminal(cx: &Session, env: &Env) -> Option<Terminal> {
     let variable = std::env::var("TERMINAL").ok();
     terminal(&cx.settings.launcher.terminal, variable.as_deref(), env)
-}
-
-fn out(text: &str) -> Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    writeln!(stdout, "{text}").context("write to stdout")
-}
-
-fn out_json(value: &impl serde::Serialize) -> Result<()> {
-    out(&serde_json::to_string_pretty(value)?)
 }
 
 fn list(cx: &Session) -> Result<u8> {
@@ -325,53 +264,10 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
         }
     }
     Ok(if cx.store.seed_error.is_some() {
-        FAILED
+        app::FAILED
     } else {
         0
     })
-}
-
-fn config(mut cx: Session, verb: ConfigVerb) -> Result<u8> {
-    match verb {
-        ConfigVerb::List => {
-            let all = cx.store.list()?;
-            if cx.json {
-                let rows: Vec<_> = all
-                    .iter()
-                    .map(|(k, v, set)| serde_json::json!({ "key": k, "value": v, "set": set }))
-                    .collect();
-                out_json(&rows)?;
-            } else {
-                for (key, value, set) in all {
-                    let from = if set { "set" } else { "default" };
-                    out(&format!("{key} = {value}\t({from})"))?;
-                }
-            }
-        }
-        ConfigVerb::Get { key } => {
-            let value = cx.store.get(&key)?;
-            if cx.json {
-                out_json(&value)?;
-            } else {
-                out(&value.to_string())?;
-            }
-        }
-        ConfigVerb::Set { key, value } => cx.store.set(&key, parse_value(&value))?,
-        ConfigVerb::Unset { key } => cx.store.unset(&key)?,
-        ConfigVerb::Export => {
-            if cx.json {
-                out_json(&cx.store.settings()?)?;
-            } else {
-                out(cx.store.export()?.trim_end())?;
-            }
-        }
-        ConfigVerb::Import { file } => {
-            let text = std::fs::read_to_string(&file)
-                .with_context(|| format!("read {}", file.display()))?;
-            cx.store.import(&text)?;
-        }
-    }
-    Ok(0)
 }
 
 fn layer(size: (u32, u32)) -> LayerOptions {
@@ -404,7 +300,7 @@ fn show(
     let look = theme::look(&cx.settings.theme_text()?)?;
     let size = surface_size(&look, cx.settings.launcher.width, shown.count);
     let accept = Rc::new(RefCell::new(accept));
-    let attempt = |software: bool| {
+    let finished = app::or_software(software, |software| {
         let (rows, words, accept) = (shown.rows.clone(), shown.words.clone(), accept.clone());
         let made = Rc::new(std::cell::Cell::new(false));
         let seen = made.clone();
@@ -420,16 +316,7 @@ fn show(
             Menu::new(look, rows.clone(), words.clone(), accept)
         });
         (done, made.get())
-    };
-    let (mut done, made) = attempt(software);
-    if let Err(e) = &done
-        && !software
-        && !made
-    {
-        log::warn!("hardware surface failed, trying software: {e:#}");
-        done = attempt(true).0;
-    }
-    let finished = done?;
+    })?;
     let outcome = finished.apps.first().and_then(Menu::outcome).cloned();
     Ok(outcome.unwrap_or(Outcome::Cancelled))
 }

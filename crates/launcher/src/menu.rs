@@ -9,13 +9,12 @@ use glass_bench::widgets::{
     Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
 use glass_bench::{Painter, Rect, Renderer, Scale};
+use glass_shell::app::scale;
+use glass_shell::theme::{EDGE_ALPHA, RULE_ALPHA, hairline};
 
 use crate::matching::{Searchable, rank};
 
 const DETAIL_SHARE: f32 = 0.4;
-const EDGE_ALPHA: f32 = 0.28;
-const RULE_ALPHA: f32 = 0.14;
-const HAIRLINE_DP: f32 = 1.0;
 
 fn whole_row_anchor(anchor: f32, row: f32, view: f32) -> (usize, f32) {
     let rows = (view / row).floor().max(1.0);
@@ -326,7 +325,7 @@ impl Menu {
     pub fn paint(&mut self, width: f32, height: f32) -> Painter {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
-        let hair = (HAIRLINE_DP * factor).round().max(1.0);
+        let hair = hairline(factor);
         let mut p = Painter::new(width, height);
         p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
         p.snapshot_backdrop();
@@ -351,12 +350,7 @@ impl Menu {
 
 impl WindowApp for Menu {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
-        let factor = scale_factor as f32;
-        self.ui.scale = Scale {
-            factor,
-            width_dp: width as f32 / factor,
-            height_dp: height as f32 / factor,
-        };
+        self.ui.scale = scale(width, height, scale_factor);
         let m = Metrics::of(&self.ui.look.theme);
         let view = self.ui.scale.height_dp - chrome(&m);
         let (page, anchor) = whole_row_anchor(self.anchor, m.row_h, view.max(m.row_h));
