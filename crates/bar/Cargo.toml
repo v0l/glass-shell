@@ -6,7 +6,7 @@ version.workspace = true
 [dependencies]
 glass-shell = { path = "../shell" }
 glass_bench.workspace = true
-glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "4a14c73" }
+glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "7357d79" }
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true

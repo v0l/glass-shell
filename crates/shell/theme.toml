@@ -4,6 +4,9 @@ paper = "#e8ecf4"
 accent = "#f0b453"
 on_accent = "#1c2233"
 
+[panel.frame]
+radius = 14.0
+
 [tokens.type_scale]
 tab = 16.0
 button = 16.0

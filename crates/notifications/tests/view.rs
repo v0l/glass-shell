@@ -9,6 +9,7 @@ use glass_bench::core::input::{Button, Event, Point};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_bench::{Painter, Rect};
+use glass_shell::theme::surface_radii;
 use notifications::center::{Action, Expiry, Note, Reason, Rules, Signal, Urgency};
 use notifications::hub::Hub;
 use notifications::view::{Sizer, View, action_id, card_id, close_id};
@@ -88,7 +89,7 @@ impl Rig {
     }
 
     fn paint(&mut self) -> Painter {
-        self.view.paint(self.px.0, self.px.1)
+        self.view.paint(self.px.0, self.px.1, false)
     }
 }
 
@@ -199,6 +200,22 @@ fn long() -> Note {
 }
 
 #[test]
+fn the_stack_is_rounded_only_on_a_translucent_surface() {
+    for translucent in [false, true] {
+        let (hub, _signals) = hub();
+        hub.notify(
+            note("Disk full", "", Urgency::Critical, &[]),
+            0,
+            Expiry::Default,
+        );
+        let mut r = rig(&hub, 380, 1.25, None);
+        let radii = surface_radii(&r.view.paint(r.px.0, r.px.1, translucent));
+        assert!(radii.len() >= 3, "{radii:?}");
+        assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
+    }
+}
+
+#[test]
 fn every_text_and_control_stays_inside_the_surface() {
     for (width, scale) in [(380, 1.0), (380, 1.25), (380, 2.0), (280, 1.0)] {
         let (hub, _signals) = hub();
@@ -289,8 +306,12 @@ fn at_every_scale_a_right_click_hits_the_card_under_it_and_the_marks_sit_on_the_
             .items
             .iter()
             .filter_map(|i| match i {
-                Item::Quad(q, _) if q.rect[2] < r.px.0 / 2.0 && q.rect[3] > third / 2.0 => {
-                    Some(q.rect)
+                Item::Quad(q, _) => {
+                    let [x, y, w, h] = q.rect;
+                    let [cx, cy, cw, ch] = q.clip;
+                    let seen = Rect::new(x, y, w, h).intersect(&Rect::new(cx, cy, cw, ch))?;
+                    (seen.w < r.px.0 / 2.0 && seen.h > third / 2.0)
+                        .then_some([seen.x, seen.y, seen.w, seen.h])
                 }
                 _ => None,
             })

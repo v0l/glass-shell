@@ -5,6 +5,7 @@ use glass_bench::check::{FindingKind, Screen, audit};
 use glass_bench::core::input::{Event, KeyName, Mods};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
+use glass_shell::theme::surface_radii;
 use launcher::matching::Searchable;
 use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -198,7 +199,7 @@ fn a_failed_start_stays_open_and_says_why() {
     r.settle();
     assert_eq!(r.menu.outcome(), None);
     assert_eq!(r.menu.error(), Some("could not start x"));
-    let p = r.menu.paint(r.px.0, r.px.1);
+    let p = r.menu.paint(r.px.0, r.px.1, false);
     assert!(p.text_runs().iter().any(|t| t == "could not start x"));
     r.typed("a");
     r.settle();
@@ -211,7 +212,7 @@ const LONG: &str = "102\thttps://example.org/a/very/long/link/that/keeps/going/a
 fn a_long_line_stays_on_one_row_and_is_cut_with_an_ellipsis() {
     for scale in [1.0, 1.25] {
         let mut r = rig(&[LONG, "next"], 8, 560, scale, None);
-        let p = r.menu.paint(r.px.0, r.px.1);
+        let p = r.menu.paint(r.px.0, r.px.1, false);
         let row = r.menu.row_rect(0);
         let item = p
             .items
@@ -268,6 +269,18 @@ fn a_surface_cut_short_by_the_screen_still_rests_on_whole_rows() {
 }
 
 #[test]
+fn the_menu_is_rounded_only_on_a_translucent_surface() {
+    for scale in [1.0, 1.25] {
+        for translucent in [false, true] {
+            let mut r = rig(&NAMES, 8, 560, scale, None);
+            let radii = surface_radii(&r.menu.paint(r.px.0, r.px.1, translucent));
+            assert!(radii.len() >= 2, "{radii:?}");
+            assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
+        }
+    }
+}
+
+#[test]
 fn the_screen_audits_clean_at_desktop_scales_and_narrow() {
     for (width, scale) in [(560, 1.0), (560, 1.25), (374, 1.0), (374, 1.25), (560, 2.0)] {
         for query in ["", "fi", "qqq"] {
@@ -278,7 +291,7 @@ fn the_screen_audits_clean_at_desktop_scales_and_narrow() {
                 r.typed(query);
                 r.settle();
             }
-            let p = r.menu.paint(r.px.0, r.px.1);
+            let p = r.menu.paint(r.px.0, r.px.1, false);
             let screen = Screen::new(&p, r.menu.ui().scale)
                 .base(r.menu.ui().look.theme.ink)
                 .controls(r.menu.ui().controls());

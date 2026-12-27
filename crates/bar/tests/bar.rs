@@ -19,6 +19,7 @@ use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::config::BarSettings;
+use glass_shell::theme::surface_radii;
 use jiff::Zoned;
 
 const TITLE: &str = "A window title that is far too long to fit on a narrow bar, so it is cut";
@@ -596,6 +597,27 @@ fn the_calendar_turns_months_and_escape_closes_it() {
 }
 
 #[test]
+fn every_panel_is_rounded_only_on_a_translucent_surface() {
+    for kind in [
+        Kind::Calendar,
+        Kind::Volume,
+        Kind::Network,
+        Kind::Menu(":1.9".into()),
+    ] {
+        for translucent in [false, true] {
+            let mut p = panel(kind.clone(), 1.25);
+            let (w, h) = (p.size.0 as f32 * 1.25, p.size.1 as f32 * 1.25);
+            let radii = surface_radii(&p.popup.paint(w.round(), h.round(), translucent));
+            assert!(radii.len() >= 2, "{kind:?} {radii:?}");
+            assert!(
+                radii.iter().all(|r| (*r > 0.0) == translucent),
+                "{kind:?} {radii:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_panel_fits_its_surface_without_cut_text() {
     for kind in [
         Kind::Calendar,
@@ -609,7 +631,7 @@ fn every_panel_fits_its_surface_without_cut_text() {
                 (p.size.0 as f32 * scale).round(),
                 (p.size.1 as f32 * scale).round(),
             );
-            let painter = p.popup.paint(w, h);
+            let painter = p.popup.paint(w, h, false);
             let screen = Screen::new(&painter, p.popup.ui().scale)
                 .base(p.popup.ui().look.theme.ink)
                 .controls(p.popup.ui().controls());

@@ -11,9 +11,9 @@ use glass_bench::ui::look::Surface;
 use glass_bench::widgets::{
     Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
-use glass_bench::{Painter, Rect, Renderer};
+use glass_bench::{Painter, Renderer};
 use glass_shell::app::scale;
-use glass_shell::theme::{EDGE_ALPHA, hairline};
+use glass_shell::theme::Panel;
 
 use crate::flow::{Flow, Note, Secret};
 
@@ -270,19 +270,14 @@ impl Prompt {
         }
     }
 
-    pub fn paint(&mut self, width: f32, height: f32) -> Painter {
+    pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
         let theme = self.ui.look.theme;
-        let hair = hairline(self.ui.scale.factor);
+        let factor = self.ui.scale.factor;
         let mut p = Painter::new(width, height);
-        p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
         p.snapshot_backdrop();
         self.ui.paint(&mut p);
-        p.ring(
-            Rect::new(0.0, 0.0, width, height),
-            0.0,
-            hair,
-            theme.paper.alpha(EDGE_ALPHA),
-        );
+        panel.edge(&mut p, &theme);
         p
     }
 }
@@ -302,7 +297,7 @@ impl WindowApp for Prompt {
 
     fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
         self.step(r, dt);
-        self.paint(width, height)
+        self.paint(width, height, r.translucent())
     }
 
     fn needs_redraw(&self) -> bool {

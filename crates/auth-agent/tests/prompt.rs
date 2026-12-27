@@ -8,6 +8,7 @@ use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
+use glass_shell::theme::surface_radii;
 
 #[derive(Default)]
 struct Helper {
@@ -89,7 +90,7 @@ impl Rig {
         }
         self.drawn.clear();
         let (w, h) = self.size;
-        for item in self.prompt.paint(w as f32, h as f32).items {
+        for item in self.prompt.paint(w as f32, h as f32, false).items {
             if let Item::Text(t) = item {
                 self.engine.measure_text(&t.text, &t.style);
                 self.drawn.push(t.text.to_string());
@@ -262,6 +263,17 @@ fn withdrawal_by_polkit_closes_the_prompt() {
     assert!(rig.prompt.needs_redraw());
     rig.draw();
     assert_eq!(rig.outcome(), Some(Outcome::Withdrawn));
+}
+
+#[test]
+fn the_prompt_is_rounded_only_on_a_translucent_surface() {
+    for translucent in [false, true] {
+        let mut rig = Rig::wide(1, 460);
+        let (w, h) = rig.size;
+        let radii = surface_radii(&rig.prompt.paint(w as f32, h as f32, translucent));
+        assert!(radii.len() >= 2, "{radii:?}");
+        assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
+    }
 }
 
 #[test]

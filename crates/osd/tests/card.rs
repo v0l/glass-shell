@@ -2,6 +2,7 @@ use glass_bench::Scale;
 use glass_bench::check::{Screen, audit};
 use glass_bench::render::TextEngine;
 use glass_shell::config::Settings;
+use glass_shell::theme::surface_radii;
 use osd::card::{Level, level, paint, surface_size, words};
 use osd::state::Card;
 
@@ -49,7 +50,13 @@ fn every_card_audits_clean_at_desktop_and_narrow_widths() {
                 height_dp: h as f32,
             };
             for card in every_card() {
-                let p = paint(&card, &theme, factor, px.0, px.1);
+                for translucent in [false, true] {
+                    let p = paint(&card, &theme, factor, translucent, px.0, px.1);
+                    let radii = surface_radii(&p);
+                    assert!(radii.len() >= 2, "{radii:?}");
+                    assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
+                }
+                let p = paint(&card, &theme, factor, false, px.0, px.1);
                 let (name, value) = words(&card);
                 assert!(p.text_runs().contains(&name.to_string()));
                 assert!(p.text_runs().contains(&value));

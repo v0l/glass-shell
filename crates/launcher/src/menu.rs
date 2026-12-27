@@ -10,7 +10,7 @@ use glass_bench::widgets::{
 };
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
-use glass_shell::theme::{EDGE_ALPHA, RULE_ALPHA, hairline};
+use glass_shell::theme::{Panel, RULE_ALPHA, hairline};
 
 use crate::matching::{Searchable, rank};
 
@@ -322,12 +322,12 @@ impl Menu {
         }
     }
 
-    pub fn paint(&mut self, width: f32, height: f32) -> Painter {
+    pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
         let hair = hairline(factor);
         let mut p = Painter::new(width, height);
-        p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
         p.snapshot_backdrop();
         self.ui.paint(&mut p);
         let query = self.ui.responses.get(field()).rect;
@@ -338,12 +338,7 @@ impl Menu {
             0.0,
             theme.paper.alpha(RULE_ALPHA),
         );
-        p.ring(
-            Rect::new(0.0, 0.0, width, height),
-            0.0,
-            hair,
-            theme.paper.alpha(EDGE_ALPHA),
-        );
+        panel.edge(&mut p, &theme);
         p
     }
 }
@@ -364,7 +359,7 @@ impl WindowApp for Menu {
 
     fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
         self.step(r, dt);
-        self.paint(width, height)
+        self.paint(width, height, r.translucent())
     }
 
     fn needs_redraw(&self) -> bool {

@@ -13,7 +13,7 @@ use glass_bench::widgets::{
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::{self, scale};
 use glass_shell::config::BarSettings;
-use glass_shell::theme::{EDGE_ALPHA, hairline, marked_row};
+use glass_shell::theme::{Panel, marked_row};
 use jiff::civil::Date;
 
 use crate::command::{Command, Runner};
@@ -309,18 +309,14 @@ impl Popup {
         }
     }
 
-    pub fn paint(&mut self, width: f32, height: f32) -> Painter {
+    pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
         let theme = self.ui.look.theme;
         let mut p = Painter::new(width, height);
-        p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+        let factor = self.ui.scale.factor;
+        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
         p.snapshot_backdrop();
         self.ui.paint(&mut p);
-        p.ring(
-            Rect::new(0.0, 0.0, width, height),
-            0.0,
-            hairline(self.ui.scale.factor),
-            theme.paper.alpha(EDGE_ALPHA),
-        );
+        panel.edge(&mut p, &theme);
         p
     }
 }
@@ -344,7 +340,7 @@ impl WindowApp for Popup {
 
     fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
         self.step(r, dt);
-        self.paint(width, height)
+        self.paint(width, height, r.translucent())
     }
 
     fn needs_redraw(&self) -> bool {

@@ -5,7 +5,7 @@ use glass_bench::core::input::Event;
 use glass_bench::layer_run::{Flow, FrameTimes, WindowApp};
 use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::{Painter, Rect, Renderer, TextAlign, TextStyle, Theme};
-use glass_shell::theme::{EDGE_ALPHA, RULE_ALPHA, hairline};
+use glass_shell::theme::{Panel, RULE_ALPHA, hairline};
 
 use crate::hub::Hub;
 use crate::state::Card;
@@ -86,9 +86,16 @@ pub fn surface_size(theme: &Theme, width: u32) -> (u32, u32) {
     (width, height.ceil() as u32)
 }
 
-pub fn paint(card: &Card, theme: &Theme, factor: f32, width: f32, height: f32) -> Painter {
+pub fn paint(
+    card: &Card,
+    theme: &Theme,
+    factor: f32,
+    translucent: bool,
+    width: f32,
+    height: f32,
+) -> Painter {
     let mut p = Painter::new(width, height);
-    p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
+    let panel = Panel::fill(&mut p, theme, factor, translucent, width, height);
     p.push_scale_about(0.0, 0.0, factor);
     let (w, h) = (width / factor, height / factor);
     if let Some(which) = icon(card) {
@@ -141,13 +148,8 @@ pub fn paint(card: &Card, theme: &Theme, factor: f32, width: f32, height: f32) -
             );
         }
     }
-    p.ring(
-        Rect::new(0.0, 0.0, w, h),
-        0.0,
-        hairline(factor) / factor,
-        theme.paper.alpha(EDGE_ALPHA),
-    );
     p.pop_transform();
+    panel.edge(&mut p, theme);
     p
 }
 
@@ -181,9 +183,16 @@ impl WindowApp for Overlay {
         }
     }
 
-    fn frame(&mut self, _: &mut Renderer, _: f32, width: f32, height: f32) -> Painter {
+    fn frame(&mut self, r: &mut Renderer, _: f32, width: f32, height: f32) -> Painter {
         match self.hub.shown() {
-            Some(s) => paint(&s.card, &self.theme, self.factor, width, height),
+            Some(s) => paint(
+                &s.card,
+                &self.theme,
+                self.factor,
+                r.translucent(),
+                width,
+                height,
+            ),
             None => Painter::new(width, height),
         }
     }
