@@ -715,7 +715,3 @@ impl WindowApp for Strip {
         self.watch = Some(self.hub.watch(wake));
     }
 }
-
-pub fn row_height(bar_height: u32) -> f32 {
-    bar_height as f32 - BAR_EDGE_DP
-}
