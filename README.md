@@ -70,13 +70,16 @@ exec-once = notifications
 ```
 bar                      # one bar per output
 bar check                # what each item read; --surface also maps the bar
-bar panel volume         # the lines a panel shows: calendar, volume, network, menu ADDRESS
+bar panel volume         # the lines a panel shows: calendar, volume, network, system, todo, notifications, power, menu ADDRESS
+bar toggle todo          # open or close a panel of the running bar
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
-It shows an Applications button, workspaces and the window title (Hyprland), tray, network, volume, battery and clock. Applications runs `bar.launcher`. Click the clock, network or volume for a panel. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, middle click volume to mute, hover the battery for the time left.
+It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings, tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, hover the battery for the time left. On a narrow screen the system readings give way first.
 
-In Hyprland: `exec-once = bar`. Run it instead of the Quickshell bar, not beside it, because only one of them can own the tray.
+The todo list is `~/.local/share/todo.txt`, one task per line, ticked ones starting with `x `. The notification button needs `notifications` running. NVIDIA readings come from NVML, AMD from sysfs, fan profiles from `fan_dir`.
+
+In Hyprland: `exec-once = bar` and `bind = $mainMod, T, exec, bar toggle todo`. Run it instead of the Quickshell bar, not beside it, because only one of them can own the tray.
 
 ```toml
 [bar]
@@ -84,11 +87,15 @@ height = 24
 clock = "%a %-d %b  %H:%M"
 volume_step = 2
 volume_max = 150
-panel_width = 340            # sound and network menus
-menu_width = 208             # tray menus
+panel_width = 340            # panels
+menu_width = 208             # tray and power menus
 launcher = ["launcher"]
 network_editor = ["nm-connection-editor"]
 mixer = ["pavucontrol"]
+lock = ["sh", "-c", "command -v hyprlock >/dev/null && exec hyprlock || exec swaylock -f"]
+system_monitor = ["alacritty", "-e", "btop"]
+todo_file = ""               # empty for ~/.local/share/todo.txt
+fan_dir = "/run/desktop-fans"
 ```
 
 ## Settings
@@ -131,7 +138,7 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 `log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`. The notification daemon serves the session bus with `zbus` and reads notification markup with `quick-xml`.
 
-The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, the clipboard from `wl-clipboard-rs`.
+The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, The clipboard comes from `wl-clipboard-rs`. System readings come from `sysinfo` (MIT), `nvml-wrapper` (MIT or Apache-2.0) and `amdgpu-sysfs` (LGPL-3.0-or-later); the todo file is watched with `notify`.
 
 The prompt talks to polkit through `zbus_polkit` (the D-Bus agent) and `polkit-agent` (libpolkit-agent's own helper session, so the helper protocol stays polkit's), and uses `zeroize` for the answers and cookies it holds.
 

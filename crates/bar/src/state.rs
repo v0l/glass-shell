@@ -6,8 +6,11 @@ use serde::Serialize;
 
 use crate::desktop::Desktop;
 use crate::net::Network;
+use crate::notes::Notes;
 use crate::panel::Kind;
 use crate::power::Battery;
+use crate::system::Stats;
+use crate::todo::Item;
 use crate::tray::TrayItem;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -42,8 +45,13 @@ pub struct State {
     pub network: Reading<Network>,
     pub audio: Reading<Audio>,
     pub battery: Reading<Option<Battery>>,
+    pub system: Reading<Stats>,
+    pub todo: Reading<Vec<Item>>,
+    pub notes: Reading<Notes>,
     #[serde(skip)]
     pub open: Option<Shown>,
+    #[serde(skip)]
+    pub asked: Option<Kind>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

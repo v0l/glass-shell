@@ -7,16 +7,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bar::command::{self, Command, Runner, Tray};
-use bar::panel::{self, Kind, Line};
+use bar::panel::{self, Line, View};
 use bar::popup::Popups;
+use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, clock_text};
-use bar::{CLIENT, desktop, icons, net, power, tray};
-use clap::{Parser, Subcommand, ValueEnum};
+use bar::{CLIENT, desktop, icons, net, notes, power, system, todo, tray};
+use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, Anchor, LayerOptions, Options, Target, Warm, Zone};
 use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
+use glass_shell::config::BarSettings;
 use glass_shell::logging::REVISION;
 use glass_shell::theme;
 use tokio::runtime::Runtime;
@@ -54,6 +56,8 @@ enum Verb {
         #[arg(help = "Tray address, for the menu panel")]
         address: Option<String>,
     },
+    #[command(about = "Open or close a panel of the running bar")]
+    Toggle { name: PanelName },
     #[command(about = "Do what a click or scroll on the bar does")]
     Do {
         #[command(subcommand)]
@@ -61,14 +65,6 @@ enum Verb {
     },
     #[command(subcommand, about = "Read and change settings")]
     Config(ConfigVerb),
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum PanelName {
-    Calendar,
-    Volume,
-    Network,
-    Menu,
 }
 
 fn main() -> ExitCode {
@@ -87,6 +83,10 @@ fn run(cli: Cli) -> Result<u8> {
         None => show(&cx, cli.software),
         Some(Verb::Check { surface }) => check(&cx, surface, cli.software),
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
+        Some(Verb::Toggle { name }) => {
+            runtime()?.block_on(remote::toggle(name))?;
+            out("asked").map(|()| 0)
+        }
         Some(Verb::Do { command }) => act(&cx, command),
         Some(Verb::Config(verb)) => app::config(cx, verb),
     }?;
@@ -119,7 +119,7 @@ fn start_tray(runtime: &Runtime, hub: Arc<Hub>) -> Tray {
     receive
 }
 
-fn read_all(runtime: &Runtime) -> State {
+fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
     let desktop = match std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE") {
         Some(_) => Reading::of(desktop::read()),
         None => Reading::Failed("not running under Hyprland".into()),
@@ -144,7 +144,16 @@ fn read_all(runtime: &Runtime) -> State {
         network: Reading::of(network),
         audio: Reading::of(audio::read(CLIENT)),
         battery: Reading::of(runtime.block_on(power::read())),
+        system: Reading::of(
+            system::Sampler::new(PathBuf::from(&settings.fan_dir)).and_then(|mut s| s.read()),
+        ),
+        todo: Reading::of(todo::path(settings).and_then(|p| todo::read(&p))),
+        notes: Reading::of(runtime.block_on(async {
+            let bus = zbus::Connection::session().await?;
+            notes::read(&bus).await
+        })),
         open: None,
+        asked: None,
     }
 }
 
@@ -256,6 +265,42 @@ fn describe(state: &State) -> Vec<String> {
             ),
         }]
     }));
+    all.extend(brief("system", &state.system, |s| {
+        vec![format!(
+            "cpu {}% {:?} {}C, memory {}%, {} GPUs{}, fan control {}",
+            s.cpu,
+            s.cpu_sensor,
+            s.cpu_temp.map_or("?".into(), |t| t.to_string()),
+            s.memory_percent(),
+            s.gpus.len(),
+            s.gpus
+                .iter()
+                .map(|g| format!(
+                    ", {} {}% {}C {} of {} bytes",
+                    g.name,
+                    g.busy,
+                    g.temp.map_or("?".into(), |t| t.to_string()),
+                    g.memory_used,
+                    g.memory_total
+                ))
+                .collect::<String>(),
+            s.fans.as_ref().map_or("absent", |f| f.profile.as_str())
+        )]
+    }));
+    all.extend(brief("todo", &state.todo, |items| {
+        vec![format!(
+            "{} tasks, {} left",
+            items.len(),
+            items.iter().filter(|i| !i.done).count()
+        )]
+    }));
+    all.extend(brief("notifications", &state.notes, |n| {
+        vec![format!(
+            "{} in history, paused {}",
+            n.history.len(),
+            n.paused
+        )]
+    }));
     all
 }
 
@@ -266,6 +311,8 @@ fn failed(state: &State) -> bool {
         || matches!(state.network, Reading::Failed(_))
         || matches!(state.audio, Reading::Failed(_))
         || matches!(state.battery, Reading::Failed(_))
+        || matches!(state.system, Reading::Failed(_))
+        || matches!(state.todo, Reading::Failed(_))
 }
 
 fn layer(height: u32) -> LayerOptions {
@@ -280,7 +327,7 @@ fn layer(height: u32) -> LayerOptions {
 
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     let runtime = runtime()?;
-    let state = read_all(&runtime);
+    let state = read_all(&runtime, &cx.settings.bar);
     let clock = clock_text(&cx.settings.bar.clock, &jiff::Zoned::now());
     let p = &cx.paths;
     if cx.json {
@@ -328,22 +375,24 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
 }
 
 fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<u8> {
-    let kind = match name {
-        PanelName::Calendar => Kind::Calendar,
-        PanelName::Volume => Kind::Volume,
-        PanelName::Network => Kind::Network,
-        PanelName::Menu => Kind::Menu(address.context("the menu panel needs a tray address")?),
-    };
-    let state = read_all(&runtime()?);
+    let runtime = runtime()?;
+    let state = read_all(&runtime, &cx.settings.bar);
     let lines = panel::lines(
-        &kind,
+        &name.kind(address)?,
         &state,
         &cx.settings.bar,
         jiff::Zoned::now().date(),
-        0,
+        View::default(),
     );
     for line in lines {
         let text = match line {
+            Line::Graph { values, .. } => format!(
+                "graph\t{} samples, last {}",
+                values.len(),
+                values.last().copied().unwrap_or_default()
+            ),
+            Line::Field(hint) => format!("field\t{hint}"),
+            Line::Task { at, text, done } => format!("task\t{at}\t{done}\t{text}"),
             Line::Heading(t) => format!("heading\t{t}"),
             Line::Note(t) => format!("note\t{t}"),
             Line::Month(t) => format!("month\t{t}"),
@@ -421,6 +470,22 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     announce(&hub);
     runtime.spawn(desktop::watch(hub.clone()));
     runtime.spawn(power::watch(hub.clone()));
+    runtime.spawn(notes::watch(hub.clone()));
+    match todo::path(&settings) {
+        Ok(path) => {
+            let todo_hub = hub.clone();
+            std::thread::spawn(move || todo::watch(todo_hub, path));
+        }
+        Err(e) => {
+            hub.update(|s| s.todo = Reading::Failed(format!("{e:#}")));
+        }
+    }
+    let (system_hub, fans) = (hub.clone(), PathBuf::from(&settings.fan_dir));
+    std::thread::spawn(move || system::watch(system_hub, fans));
+    let _remote = runtime
+        .block_on(remote::serve(hub.clone()))
+        .inspect_err(|e| log::warn!("bar toggle will not reach this bar: {e:#}"))
+        .ok();
     let tray = start_tray(&runtime, hub.clone());
     let audio_hub = hub.clone();
     std::thread::spawn(move || {
@@ -468,6 +533,9 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
                 Box::new(move |request| popups.borrow_mut().toggle(request)),
             );
             strip.anchor_at(anchor.clone());
+            if let Some((_, height)) = output.and_then(|o| o.logical) {
+                strip.room_below(height.saturating_sub(settings.height));
+            }
             strip
         });
         (done, made.get())

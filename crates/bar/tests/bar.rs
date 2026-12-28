@@ -6,12 +6,18 @@ use std::sync::mpsc::{Receiver, channel};
 use bar::command::{Command, Runner};
 use bar::desktop::{Desktop, Monitor, Workspace};
 use bar::net::{Interface, Kind as NetKind, Network};
-use bar::panel::{Kind, Line};
+use bar::notes::Notes;
+use bar::panel::{Kind, Line, View};
 use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, today_id};
 use bar::power::{Battery, Flow};
+use bar::remote::PanelName;
+use bar::session::Power;
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Chip, Effect, Strip, clock_wait_ms, pressed, scrolled};
+use bar::system::{Fans, Gpu, Stats};
+use bar::todo::Item as Task;
 use bar::tray::{Art, Entry, Pixmap, TrayItem};
+use clap::ValueEnum;
 use glass_bench::check::{FindingKind, Screen, audit};
 use glass_bench::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
@@ -21,6 +27,7 @@ use glass_shell::config::BarSettings;
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
 use glass_shell::theme::surface_radii;
 use jiff::Zoned;
+use notifications::center::{Entry as Past, Note, Urgency};
 
 const TITLE: &str = "A window title that is far too long to fit on a narrow bar, so it is cut";
 
@@ -95,6 +102,8 @@ fn state() -> State {
                 down_per_s: 1500,
                 up_per_s: 20,
             }],
+            down_history: vec![10, 1500, 900],
+            up_history: vec![0, 20, 5],
         }),
         audio: Reading::Ready(Audio {
             sinks: vec![Device {
@@ -111,7 +120,68 @@ fn state() -> State {
             flow: Flow::Discharging,
             seconds_left: Some(3700),
         })),
+        system: Reading::Ready(stats()),
+        todo: Reading::Ready(vec![
+            Task {
+                text: "milk".into(),
+                done: true,
+            },
+            Task {
+                text: "bread".into(),
+                done: false,
+            },
+        ]),
+        notes: Reading::Ready(Notes {
+            paused: false,
+            history: vec![past(4)],
+        }),
         open: None,
+        asked: None,
+    }
+}
+
+fn stats() -> Stats {
+    Stats {
+        cpu: 12,
+        cpu_temp: Some(51),
+        cpu_sensor: Some("k10temp Tctl".into()),
+        memory_used: 8 << 30,
+        memory_total: 64 << 30,
+        gpus: vec![Gpu {
+            name: "card".into(),
+            busy: 3,
+            temp: Some(40),
+            watts: Some(20),
+            memory_used: 1 << 30,
+            memory_total: 24 << 30,
+            busy_history: vec![1, 3],
+        }],
+        fans: Some(Fans {
+            profile: "balanced".into(),
+            cpu_temp: 51.0,
+            case_pct: 30,
+            fan_rpm: [("a".to_string(), 700)].into(),
+            time: 0.0,
+        }),
+        cpu_history: vec![5, 12],
+        temp_history: vec![50, 51],
+        memory_history: vec![12, 13],
+    }
+}
+
+fn past(id: u32) -> Past {
+    Past {
+        id,
+        received: 0,
+        note: Note {
+            app: "mail".into(),
+            summary: "Hello".into(),
+            body: "one\ntwo".into(),
+            actions: Vec::new(),
+            urgency: Urgency::Normal,
+            resident: false,
+            transient: false,
+        },
     }
 }
 
@@ -226,11 +296,18 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
                 Chip::Workspace(1),
                 Chip::Workspace(2),
                 Chip::Workspace(3),
+                Chip::Gpu(0),
+                Chip::Cpu,
+                Chip::Fans,
+                Chip::Memory,
                 Chip::Tray(":1.9".into()),
                 Chip::Network,
                 Chip::Volume,
                 Chip::Battery,
-                Chip::Clock
+                Chip::Todo,
+                Chip::Notifications,
+                Chip::Clock,
+                Chip::Power
             ]
         );
         let texts = b.texts();
@@ -267,11 +344,7 @@ fn a_narrow_bar_cuts_the_title_and_nothing_else() {
             .base(b.strip.ui().look.theme.ink)
             .controls(b.strip.ui().controls());
         let report = audit(&mut b.meas, &painter, &screen);
-        let report = if width < 1000 {
-            report.allow(FindingKind::Truncated, TITLE, "the title gives way first")
-        } else {
-            report
-        };
+        let report = report.allow(FindingKind::Truncated, TITLE, "the title gives way first");
         let left = report.remaining();
         assert!(left.is_empty(), "{width} at {scale}: {left:#?}");
     }
@@ -280,10 +353,7 @@ fn a_narrow_bar_cuts_the_title_and_nothing_else() {
 #[test]
 fn another_output_has_no_workspaces_or_title() {
     let mut b = bar(1280, 1.0, "B");
-    assert_eq!(
-        &b.strip.chips()[..2],
-        [Chip::Apps, Chip::Tray(":1.9".into())]
-    );
+    assert_eq!(&b.strip.chips()[..2], [Chip::Apps, Chip::Gpu(0)]);
     assert!(!b.texts().iter().any(|t| t == TITLE));
 }
 
@@ -458,8 +528,18 @@ fn panel(kind: Kind, scale: f32) -> Panel {
     let hub = Hub::new(state());
     let look = glass_shell::theme::pointer_look("").unwrap();
     let (send, ran) = channel();
-    let shown = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0);
-    let size = (settings.panel_width, height_of(&look, &shown));
+    let shown = bar::panel::lines(
+        &kind,
+        &hub.snapshot(),
+        &settings,
+        now().date(),
+        View::default(),
+    );
+    let width = match kind {
+        Kind::Power => settings.menu_width,
+        _ => settings.panel_width,
+    };
+    let size = (width, height_of(&look, &shown));
     let mut popup = Popup::new(
         look,
         kind,
@@ -582,6 +662,152 @@ fn the_network_panel_copies_an_address() {
     );
 }
 
+fn key(p: &mut Panel, key: KeyName) {
+    for down in [true, false] {
+        p.popup.input(Event::Key {
+            key,
+            down,
+            mods: Mods::default(),
+            repeat: false,
+        });
+    }
+    p.settle();
+}
+
+#[test]
+fn the_todo_panel_adds_ticks_removes_and_clears() {
+    let mut p = panel(Kind::Todo, 1.0);
+    for c in "eggs".chars() {
+        p.popup.input(Event::Text(c.to_string()));
+    }
+    p.settle();
+    key(&mut p, KeyName::Enter);
+    key(&mut p, KeyName::Enter);
+    assert_eq!(
+        p.ran(),
+        [Command::TodoAdd {
+            text: "eggs".into()
+        }]
+    );
+    let bread = p.line(|l| matches!(l, Line::Task { at: 1, .. }));
+    p.click(line_id(bread));
+    p.click(mute_id(bread));
+    let clear = p.entry("Clear done");
+    p.click(line_id(clear));
+    assert_eq!(
+        p.ran(),
+        [
+            Command::TodoToggle { at: 1 },
+            Command::TodoRemove { at: 1 },
+            Command::TodoClear
+        ]
+    );
+    assert_eq!(p.popup.flow(), Run::Continue);
+    let secret = Command::TodoAdd {
+        text: "canary".into(),
+    };
+    assert!(!secret.summary().contains("canary"));
+}
+
+#[test]
+fn a_power_action_runs_only_after_it_is_confirmed() {
+    for action in Power::ALL {
+        let mut p = panel(Kind::Power, 1.0);
+        let row = p.entry(action.label());
+        p.click(line_id(row));
+        assert_eq!(p.ran(), [], "{action:?}");
+        let cancel = p.entry("Cancel");
+        p.click(line_id(cancel));
+        assert_eq!(p.ran(), [], "{action:?}");
+        let row = p.entry(action.label());
+        p.click(line_id(row));
+        let confirm = p.entry(action.label());
+        p.click(line_id(confirm));
+        assert_eq!(p.ran(), [Command::Power { action }]);
+        assert_eq!(p.popup.flow(), Run::Exit);
+    }
+}
+
+#[test]
+fn the_network_panel_graphs_traffic_and_shows_bridges_on_request() {
+    let mut p = panel(Kind::Network, 1.0);
+    p.hub.update(|s| {
+        let Reading::Ready(net) = &mut s.network else {
+            return;
+        };
+        let mut bridge = net.interfaces[0].clone();
+        bridge.name = "docker0".into();
+        bridge.kind = NetKind::Virtual;
+        net.interfaces.push(bridge);
+    });
+    p.popup.resized(340, 600, 1.0);
+    p.settle();
+    let graphs = p
+        .popup
+        .shown()
+        .iter()
+        .filter(|l| matches!(l, Line::Graph { .. }))
+        .count();
+    assert_eq!(graphs, 2);
+    let bridges = |p: &Panel| {
+        p.popup
+            .shown()
+            .iter()
+            .any(|l| matches!(l, Line::Entry(e) if e.label == "docker0"))
+    };
+    assert!(!bridges(&p));
+    let show = p.entry("Show 1 bridges and containers");
+    p.click(line_id(show));
+    assert!(bridges(&p));
+    assert_eq!(p.ran(), []);
+}
+
+#[test]
+fn the_system_notification_and_fan_controls_run_their_commands() {
+    let mut p = panel(Kind::System, 1.0);
+    let cool = p.entry("cool");
+    p.click(line_id(cool));
+    assert_eq!(
+        p.ran(),
+        [Command::FanProfile {
+            profile: "cool".into()
+        }]
+    );
+    let mut p = panel(Kind::Notifications, 1.0);
+    for label in ["Pause", "mail: Hello", "Clear"] {
+        let row = p.entry(label);
+        p.click(line_id(row));
+    }
+    assert_eq!(
+        p.ran(),
+        [
+            Command::NotesPause { paused: true },
+            Command::NotesForget { id: 4 },
+            Command::NotesClear
+        ]
+    );
+    let mut b = bar(1280, 1.0, "A");
+    b.wheel(&Chip::Fans, 1.0, true);
+    b.click(&Chip::Notifications, Button::Middle);
+    assert_eq!(b.ran.try_iter().count(), 2);
+}
+
+#[test]
+fn every_panel_opens_from_the_bar_when_asked_from_outside() {
+    let mut b = bar(1280, 1.0, "A");
+    for name in PanelName::value_variants() {
+        if matches!(name, PanelName::Menu) {
+            continue;
+        }
+        let kind = name.kind(None).unwrap();
+        b.hub.update(|s| s.asked = Some(kind.clone()));
+        b.settle();
+        let opened = b.opened.borrow().last().cloned().flatten();
+        assert_eq!(opened.map(|r| r.kind), Some(kind));
+        assert_eq!(b.hub.snapshot().asked, None);
+    }
+}
+
 fn click_outside(app: &mut dyn WindowApp, x: f32, y: f32) {
     app.input(Event::PointerMoved(Point { x, y }));
     for down in [true, false] {
@@ -592,15 +818,16 @@ fn click_outside(app: &mut dyn WindowApp, x: f32, y: f32) {
     }
 }
 
+fn kinds() -> Vec<Kind> {
+    PanelName::value_variants()
+        .iter()
+        .map(|name| name.kind(Some(":1.9".into())).unwrap())
+        .collect()
+}
+
 #[test]
 fn every_panel_and_tray_menu_closes_on_a_click_outside() {
-    let kinds = [
-        Kind::Network,
-        Kind::Volume,
-        Kind::Calendar,
-        Kind::Menu("gone".into()),
-    ];
-    for kind in kinds {
+    for kind in kinds() {
         let mut p = panel(kind.clone(), 1.0);
         assert_eq!(p.popup.flow(), Run::Continue, "{kind:?}");
         let (w, h) = p.size;
@@ -699,12 +926,7 @@ fn the_calendar_turns_months_and_escape_closes_it() {
 
 #[test]
 fn every_panel_is_rounded_only_on_a_translucent_surface() {
-    for kind in [
-        Kind::Calendar,
-        Kind::Volume,
-        Kind::Network,
-        Kind::Menu(":1.9".into()),
-    ] {
+    for kind in kinds() {
         for translucent in [false, true] {
             let mut p = panel(kind.clone(), 1.25);
             let (w, h) = (p.size.0 as f32 * 1.25, p.size.1 as f32 * 1.25);
@@ -720,12 +942,7 @@ fn every_panel_is_rounded_only_on_a_translucent_surface() {
 
 #[test]
 fn every_panel_fits_its_surface_without_cut_text() {
-    for kind in [
-        Kind::Calendar,
-        Kind::Volume,
-        Kind::Network,
-        Kind::Menu(":1.9".into()),
-    ] {
+    for kind in kinds() {
         for scale in [1.0, 1.25] {
             let mut p = panel(kind.clone(), scale);
             let (w, h) = (

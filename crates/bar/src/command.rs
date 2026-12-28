@@ -12,10 +12,39 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use wl_clipboard_rs::copy::{MimeType, Options, Source};
 
-use crate::{CLIENT, desktop, tray};
+use crate::session::{self, Power};
+use crate::{CLIENT, desktop, notes, system, todo, tray};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Subcommand)]
 pub enum Command {
+    #[command(about = "Add a task to the todo list")]
+    TodoAdd { text: String },
+    #[command(about = "Tick or untick a task, counted from 0")]
+    TodoToggle { at: usize },
+    #[command(about = "Remove a task, counted from 0")]
+    TodoRemove { at: usize },
+    #[command(about = "Remove the ticked tasks")]
+    TodoClear,
+    #[command(about = "Pause or resume notifications")]
+    NotesPause {
+        #[arg(action = clap::ArgAction::Set)]
+        paused: bool,
+    },
+    #[command(about = "Remove one notification from the history")]
+    NotesForget { id: u32 },
+    #[command(about = "Clear the notification history")]
+    NotesClear,
+    #[command(about = "Lock, suspend, log out, reboot or shut down")]
+    Power { action: Power },
+    #[command(about = "Choose a fan profile")]
+    FanProfile { profile: String },
+    #[command(about = "Step the fan profile, -1 or 1")]
+    FanStep {
+        #[arg(allow_hyphen_values = true)]
+        by: i32,
+    },
+    #[command(about = "Open the system monitor")]
+    SystemMonitor,
     #[command(about = "Switch to a workspace")]
     Workspace { id: i32 },
     #[command(about = "Step through the open workspaces, -1 or 1")]
@@ -55,6 +84,7 @@ impl Command {
     pub fn summary(&self) -> String {
         match self {
             Command::Copy { .. } => "copy an address".into(),
+            Command::TodoAdd { .. } => "add a task".into(),
             other => format!("{other:?}"),
         }
     }
@@ -116,7 +146,32 @@ pub fn run(command: &Command, settings: &BarSettings, runtime: &Handle, tray: &T
                 .context("copy to the clipboard")
         }
         Command::EditNetwork => start_program(&settings.network_editor).map(|_| ()),
+        Command::TodoAdd { text } => change_todo(settings, &todo::Change::Add(text.clone())),
+        Command::TodoToggle { at } => change_todo(settings, &todo::Change::Toggle(*at)),
+        Command::TodoRemove { at } => change_todo(settings, &todo::Change::Remove(*at)),
+        Command::TodoClear => change_todo(settings, &todo::Change::ClearDone),
+        Command::NotesPause { paused } => {
+            runtime.block_on(notes::change(notes::Change::Pause(*paused)))
+        }
+        Command::NotesForget { id } => runtime.block_on(notes::change(notes::Change::Forget(*id))),
+        Command::NotesClear => runtime.block_on(notes::change(notes::Change::Clear)),
+        Command::Power { action } => runtime.block_on(session::run(*action, settings)),
+        Command::FanProfile { profile } => system::set_profile(settings.fan_dir.as_ref(), profile),
+        Command::FanStep { by } => {
+            let now = jiff::Timestamp::now().as_second() as f64;
+            let fans = system::read_fans(settings.fan_dir.as_ref(), now)
+                .context("the fan control is not running")?;
+            system::set_profile(
+                settings.fan_dir.as_ref(),
+                system::stepped(&fans.profile, *by),
+            )
+        }
+        Command::SystemMonitor => start_program(&settings.system_monitor).map(|_| ()),
     }
+}
+
+fn change_todo(settings: &BarSettings, change: &todo::Change) -> Result<()> {
+    todo::change(&todo::path(settings)?, change)
 }
 
 #[derive(Clone)]

@@ -28,6 +28,7 @@ use crate::tray::Art;
 
 const LOW_PERCENT: u32 = 20;
 const APPS: &str = "Applications";
+const TITLE_ROOM_DP: f32 = 80.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chip {
@@ -37,7 +38,14 @@ pub enum Chip {
     Network,
     Volume,
     Battery,
+    Gpu(u32),
+    Cpu,
+    Fans,
+    Memory,
+    Todo,
+    Notifications,
     Clock,
+    Power,
 }
 
 impl Chip {
@@ -50,6 +58,13 @@ impl Chip {
             Chip::Volume => Id::new("volume"),
             Chip::Battery => Id::new("battery"),
             Chip::Clock => Id::new("clock"),
+            Chip::Gpu(n) => Id::new("gpu").index(*n),
+            Chip::Cpu => Id::new("cpu"),
+            Chip::Fans => Id::new("fans"),
+            Chip::Memory => Id::new("memory"),
+            Chip::Todo => Id::new("todo"),
+            Chip::Notifications => Id::new("notifications"),
+            Chip::Power => Id::new("power"),
         }
     }
 
@@ -58,7 +73,11 @@ impl Chip {
             (Chip::Apps, Kind::Apps)
             | (Chip::Network, Kind::Network)
             | (Chip::Volume, Kind::Volume)
-            | (Chip::Clock, Kind::Calendar) => true,
+            | (Chip::Clock, Kind::Calendar)
+            | (Chip::Gpu(_) | Chip::Cpu | Chip::Fans | Chip::Memory, Kind::System)
+            | (Chip::Todo, Kind::Todo)
+            | (Chip::Notifications, Kind::Notifications)
+            | (Chip::Power, Kind::Power) => true,
             (Chip::Tray(a), Kind::Menu(b)) => a == b,
             _ => false,
         }
@@ -100,6 +119,16 @@ pub fn pressed(chip: &Chip, button: Button, state: &State) -> Option<Effect> {
             }))
         }
         (Chip::Clock, Left) => Some(Effect::Open(Kind::Calendar)),
+        (Chip::Gpu(_) | Chip::Cpu | Chip::Fans | Chip::Memory, Left) => {
+            Some(Effect::Open(Kind::System))
+        }
+        (Chip::Todo, Left) => Some(Effect::Open(Kind::Todo)),
+        (Chip::Notifications, Left) => Some(Effect::Open(Kind::Notifications)),
+        (Chip::Notifications, Middle) => {
+            let paused = !state.notes.ready()?.paused;
+            Some(Effect::Run(Command::NotesPause { paused }))
+        }
+        (Chip::Power, Left) => Some(Effect::Open(Kind::Power)),
         _ => None,
     }
 }
@@ -117,6 +146,9 @@ pub fn scrolled(
         Chip::Tray(address) => Some(Effect::Run(Command::TrayScroll {
             address: address.clone(),
             delta: notches,
+        })),
+        Chip::Fans => Some(Effect::Run(Command::FanStep {
+            by: notches.signum(),
         })),
         Chip::Volume => {
             let sink = state.audio.ready()?.sink()?;
@@ -191,6 +223,72 @@ struct Model {
     right: Vec<Seen>,
 }
 
+impl Model {
+    fn drop_a_reading(&mut self) -> bool {
+        let rank = |chip: &Chip| match chip {
+            Chip::Memory => Some(0),
+            Chip::Fans => Some(1),
+            Chip::Cpu => Some(2),
+            Chip::Gpu(_) => Some(3),
+            _ => None,
+        };
+        let next = self
+            .right
+            .iter()
+            .enumerate()
+            .filter_map(|(at, s)| rank(&s.chip).map(|r| (r, at)))
+            .min();
+        if let Some((_, at)) = next {
+            self.right.remove(at);
+            return true;
+        }
+        let network = self
+            .right
+            .iter_mut()
+            .find(|s| s.chip == Chip::Network && !s.text.is_empty());
+        if let Some(network) = network {
+            network.text.clear();
+            return true;
+        }
+        let had_title = !self.title.is_empty();
+        self.title.clear();
+        had_title
+    }
+}
+
+fn system_chips(state: &State, right: &mut Vec<Seen>) {
+    let system = match &state.system {
+        Reading::Ready(system) => system,
+        Reading::Failed(_) => {
+            right.push(Seen::new(Chip::Cpu, "system ?"));
+            return;
+        }
+        Reading::Waiting => return,
+    };
+    let degrees = |t: Option<u32>| t.map_or(String::new(), |t| format!(" {t}\u{b0}"));
+    for (at, gpu) in (0u32..).zip(&system.gpus) {
+        let name = match system.gpus.len() {
+            1 => "GPU".to_string(),
+            _ => format!("GPU{at}"),
+        };
+        let text = format!("{name} {}%{}", gpu.busy, degrees(gpu.temp));
+        right.push(Seen::new(Chip::Gpu(at), text));
+    }
+    let text = format!("CPU {}%{}", system.cpu, degrees(system.cpu_temp));
+    right.push(Seen::new(Chip::Cpu, text));
+    if let Some(fans) = &system.fans {
+        let hottest = system
+            .gpus
+            .iter()
+            .filter_map(|g| g.temp)
+            .fold(fans.cpu_temp.round() as u32, u32::max);
+        let text = format!("{} {hottest}\u{b0}", fans.profile);
+        right.push(Seen::new(Chip::Fans, text));
+    }
+    let text = format!("RAM {}%", system.memory_percent());
+    right.push(Seen::new(Chip::Memory, text));
+}
+
 fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> Model {
     let mut left = vec![Seen::new(Chip::Apps, APPS).icon()];
     let mut title = String::new();
@@ -208,6 +306,7 @@ fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> 
         }
     }
     let mut right = Vec::new();
+    system_chips(state, &mut right);
     for item in state.tray.ready().into_iter().flatten() {
         right.push(Seen::new(Chip::Tray(item.address.clone()), &item.title).icon());
     }
@@ -249,7 +348,24 @@ fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> 
         Reading::Failed(_) => right.push(Seen::new(Chip::Battery, "battery ?")),
         _ => {}
     }
+    if let Some(items) = state.todo.ready() {
+        let left = items.iter().filter(|i| !i.done).count();
+        let text = match left {
+            0 => String::new(),
+            n => n.to_string(),
+        };
+        right.push(Seen::new(Chip::Todo, text).icon());
+    }
+    if let Some(notes) = state.notes.ready() {
+        let text = match (notes.paused, notes.history.len()) {
+            (true, _) => "paused".into(),
+            (false, 0) => String::new(),
+            (false, n) => n.to_string(),
+        };
+        right.push(Seen::new(Chip::Notifications, text).icon());
+    }
     right.push(Seen::new(Chip::Clock, clock));
+    right.push(Seen::new(Chip::Power, "").icon());
     if let Some(open) = state.open.as_ref().filter(|o| o.output == output) {
         for seen in left.iter_mut().chain(right.iter_mut()) {
             if !matches!(seen.chip, Chip::Workspace(_)) {
@@ -287,7 +403,7 @@ fn chip_node(t: &mut Tree, seen: &Seen, height: f32, has_picture: bool) {
             let initial: String = seen.text.chars().take(1).collect();
             t.label(&initial.to_uppercase()).wrap_lines(1);
         }
-    } else {
+    } else if !seen.text.is_empty() {
         let role = if seen.chip == Chip::Apps {
             Role::Button
         } else {
@@ -355,6 +471,7 @@ pub struct Strip {
     current: Vec<Chip>,
     anchor: Option<PathBuf>,
     anchored: f32,
+    room: u32,
 }
 
 impl Strip {
@@ -385,7 +502,12 @@ impl Strip {
             current: Vec::new(),
             anchor: None,
             anchored: 0.0,
+            room: u32::MAX,
         }
+    }
+
+    pub fn room_below(&mut self, height: u32) {
+        self.room = height;
     }
 
     pub fn anchor_at(&mut self, path: Option<PathBuf>) {
@@ -444,10 +566,33 @@ impl Strip {
                     kind,
                     output: self.output.clone(),
                     center: rect.x + rect.w / 2.0,
+                    room: self.room,
                     bar_width: self.ui.scale.width_dp,
                 }));
             }
             None => {}
+        }
+    }
+
+    fn answer(&mut self, state: &State) {
+        let Some(kind) = state.asked.clone() else {
+            return;
+        };
+        let elsewhere = state
+            .desktop
+            .ready()
+            .is_some_and(|d| d.focused(&self.output).is_none());
+        if elsewhere {
+            return;
+        }
+        let chip = self.chips.iter().find(|c| c.shows(&kind)).cloned();
+        if chip.is_none() && self.chips.is_empty() {
+            return;
+        }
+        self.hub.update(|s| s.asked = None);
+        match chip {
+            Some(chip) => self.effect(&chip, Some(Effect::Open(kind))),
+            None => log::warn!("nothing on this bar opens the {kind:?} panel"),
         }
     }
 
@@ -504,14 +649,64 @@ impl Strip {
         for event in &events {
             self.pointer_event(event, &state);
         }
+        self.answer(&state);
         let hovered = self.under(self.pointer);
-        let model = model(
+        let mut model = model(
             &state,
             &self.output,
             clock_text(&self.settings.clock, now),
             hovered.as_ref(),
         );
+        let mut events: Vec<Event> = events
+            .into_iter()
+            .filter(|e| matches!(e, Event::PointerMoved(_) | Event::PointerLeft))
+            .collect();
         let height = self.height();
+        let mut dt = dt;
+        loop {
+            self.build(meas, &model, &events, height, dt);
+            if self.title_fits(&model) || !model.drop_a_reading() {
+                break;
+            }
+            events.clear();
+            dt = 0.0;
+        }
+        self.current = model
+            .left
+            .iter()
+            .chain(&model.right)
+            .filter(|s| s.current)
+            .map(|s| s.chip.clone())
+            .collect();
+        self.chips = model
+            .left
+            .into_iter()
+            .chain(model.right)
+            .map(|s| s.chip)
+            .collect();
+        self.publish();
+    }
+
+    fn title_fits(&self, model: &Model) -> bool {
+        let (Some(left), Some(right)) = (model.left.last(), model.right.first()) else {
+            return true;
+        };
+        let end = model
+            .right
+            .last()
+            .map_or(0.0, |s| self.rect(&s.chip).right());
+        self.rect(&right.chip).x - self.rect(&left.chip).right() >= TITLE_ROOM_DP
+            && end <= self.ui.scale.width_dp + 0.5
+    }
+
+    fn build(
+        &mut self,
+        meas: &mut dyn Measurer,
+        model: &Model,
+        events: &[Event],
+        height: f32,
+        dt: f32,
+    ) {
         let pictures = &self.pictures;
         let mut tree = |t: &mut Tree, _: &Responses, _: &Query| {
             t.row().align(Align::Start);
@@ -536,25 +731,7 @@ impl Strip {
             }
             t.end();
         };
-        let events: Vec<Event> = events
-            .into_iter()
-            .filter(|e| matches!(e, Event::PointerMoved(_) | Event::PointerLeft))
-            .collect();
-        self.ui.frame(&mut self.nav, &events, dt, meas, &mut tree);
-        self.current = model
-            .left
-            .iter()
-            .chain(&model.right)
-            .filter(|s| s.current)
-            .map(|s| s.chip.clone())
-            .collect();
-        self.chips = model
-            .left
-            .into_iter()
-            .chain(model.right)
-            .map(|s| s.chip)
-            .collect();
-        self.publish();
+        self.ui.frame(&mut self.nav, events, dt, meas, &mut tree);
     }
 
     fn pictures(&mut self, r: &mut Renderer) {
@@ -661,7 +838,27 @@ impl Strip {
                         battery_icon(&mut p, area, battery, ink, low, line);
                     }
                 }
-                Chip::Workspace(_) | Chip::Clock => {}
+                Chip::Todo => {
+                    if let Some(icon) = icons::list() {
+                        icon_fit(&mut p, area, icon, ink);
+                    }
+                }
+                Chip::Notifications => {
+                    if let Some(icon) = icons::bell() {
+                        icon_fit(&mut p, area, icon, ink);
+                    }
+                }
+                Chip::Power => {
+                    if let Some(icon) = icons::power() {
+                        icon_fit(&mut p, area, icon, ink);
+                    }
+                }
+                Chip::Workspace(_)
+                | Chip::Clock
+                | Chip::Gpu(_)
+                | Chip::Cpu
+                | Chip::Fans
+                | Chip::Memory => {}
             }
         }
         p.fill(

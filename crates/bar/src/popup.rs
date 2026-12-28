@@ -4,6 +4,7 @@ use std::thread::JoinHandle;
 
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::nav::NavStack;
+use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::Warm;
 use glass_bench::layer_run::{
     Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
@@ -22,12 +23,19 @@ use glass_shell::theme::{self, Edge, Panel};
 use jiff::civil::Date;
 
 use crate::command::{Command, Runner, spawn_program};
-use crate::panel::{Act, Kind, Line, lines};
+use crate::panel::{Act, Kind, Line, View, lines};
 use crate::state::{Hub, Shown, State, Wake};
 
 const DAYS: usize = 7;
 const NAMES: [&str; DAYS] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
+const GRAPH_DP: f32 = 34.0;
+const TODO_ROWS: f32 = 14.0;
+
+pub fn field_id() -> Id {
+    Id::new("panel-field")
+}
 
 fn scroller() -> Id {
     Id::new("panel")
@@ -61,6 +69,7 @@ pub fn height_of(look: &Look, shown: &[Line]) -> u32 {
             Line::Rule => m.separator_h,
             Line::Month(_) => MONTH_ROW_DP,
             Line::Weekdays | Line::Week { .. } => DAY_ROW_DP,
+            Line::Graph { .. } => GRAPH_DP,
             _ => m.menu_row_h,
         })
         .sum();
@@ -96,6 +105,40 @@ fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
     for (at, line) in shown.iter().enumerate() {
         match line {
             Line::Heading(text) => t.menu_title(text),
+            Line::Graph { values, max } => {
+                t.row().h(GRAPH_DP).pad_xy(Space::Sm, Space::None);
+                t.sparkline(values, max.map(|m| (0.0, m)))
+                    .flex(1.0)
+                    .h(GRAPH_DP);
+                t.end();
+            }
+            Line::Field(hint) => {
+                t.row().h(m.menu_row_h).pad_xy(Space::Sm, Space::None);
+                t.field(field_id(), hint).flex(1.0).default_focus();
+                t.end();
+            }
+            Line::Task { text, done, .. } => {
+                t.row().h(m.menu_row_h).align(Align::Center);
+                let mark = match done {
+                    true => MenuMark::Icon(Icon::Check),
+                    false => MenuMark::None,
+                };
+                let row = t
+                    .menu_row(line_id(at), MenuRow::new(text).mark(mark))
+                    .flex(1.0);
+                if *done {
+                    row.alpha(m.menu_dim);
+                }
+                t.list_row(mute_id(at))
+                    .w(m.menu_row_h)
+                    .h(m.menu_row_h)
+                    .pad(Space::None);
+                t.spacer().flex(1.0);
+                t.label("x").dim();
+                t.spacer().flex(1.0);
+                t.end();
+                t.end();
+            }
             Line::Note(text) => {
                 t.row()
                     .h(m.menu_row_h)
@@ -215,7 +258,7 @@ pub struct Popup {
     settings: BarSettings,
     shown: Vec<Line>,
     today: Date,
-    month: i32,
+    view: View,
     seen: Option<u64>,
     watch: Option<u64>,
     closed: bool,
@@ -230,9 +273,14 @@ impl Popup {
         settings: BarSettings,
         today: Date,
     ) -> Popup {
-        let shown = lines(&kind, &hub.snapshot(), &settings, today, 0);
+        let view = View::default();
+        let shown = lines(&kind, &hub.snapshot(), &settings, today, view);
+        let mut ui = Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0));
+        if kind == Kind::Todo {
+            ui.text.focus(u64::from(field_id().0), KeyboardHint::Text);
+        }
         Popup {
-            ui: Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0)),
+            ui,
             nav: NavStack::new(0),
             queue: Vec::new(),
             kind,
@@ -241,7 +289,7 @@ impl Popup {
             settings,
             shown,
             today,
-            month: 0,
+            view,
             seen: None,
             watch: None,
             closed: false,
@@ -268,7 +316,7 @@ impl Popup {
     fn refresh(&mut self) {
         let state: State = self.hub.snapshot();
         self.seen = Some(self.hub.generation());
-        self.shown = lines(&self.kind, &state, &self.settings, self.today, self.month);
+        self.shown = lines(&self.kind, &state, &self.settings, self.today, self.view);
     }
 
     fn act(&mut self, act: Act) {
@@ -279,35 +327,64 @@ impl Popup {
                 self.closed = true;
             }
             Act::Month(by) => {
-                self.month += by;
+                self.view.month += by;
                 self.refresh();
             }
             Act::Today => {
-                self.month = 0;
+                self.view.month = 0;
+                self.refresh();
+            }
+            Act::Bridges => {
+                self.view.bridges = !self.view.bridges;
+                self.refresh();
+            }
+            Act::Ask(action) => {
+                self.view.asked = action;
                 self.refresh();
             }
         }
     }
 
     pub fn step(&mut self, meas: &mut dyn Measurer, dt: f32) {
-        let events: Vec<Event> = std::mem::take(&mut self.queue)
-            .into_iter()
-            .filter(|e| match e {
+        let mut batch = Vec::new();
+        for event in std::mem::take(&mut self.queue) {
+            match event {
                 Event::Key {
                     key: KeyName::Escape,
                     down,
                     ..
-                } => {
-                    self.closed |= *down;
-                    false
+                } => self.closed |= down,
+                Event::Key {
+                    key: KeyName::Enter,
+                    down,
+                    ..
+                } if self.ui.focus() == Some(field_id()) => {
+                    if down {
+                        self.pass(meas, &mut batch, 0.0);
+                        self.submit();
+                    }
                 }
-                Event::Key { down: true, .. } => {
-                    self.ui.set_pointer_override(None);
-                    true
+                other => {
+                    if matches!(other, Event::Key { down: true, .. }) {
+                        self.ui.set_pointer_override(None);
+                    }
+                    batch.push(other);
                 }
-                _ => true,
-            })
-            .collect();
+            }
+        }
+        self.pass(meas, &mut batch, dt);
+    }
+
+    fn submit(&mut self) {
+        let text = self.ui.field_text(field_id()).trim().to_string();
+        if !text.is_empty() {
+            self.runner.send(Command::TodoAdd { text });
+        }
+        self.ui.field_mut(field_id()).clear();
+    }
+
+    fn pass(&mut self, meas: &mut dyn Measurer, batch: &mut Vec<Event>, dt: f32) {
+        let events = std::mem::take(batch);
         if self.seen != Some(self.hub.generation()) {
             self.refresh();
         }
@@ -346,8 +423,24 @@ impl Popup {
                     }
                 }
                 Line::Today(_) if answers.get(today_id()).clicked => acts.push(Act::Today),
+                Line::Task { at: task, .. } => {
+                    if answers.get(mute_id(at)).clicked {
+                        acts.push(Act::Run(Command::TodoRemove { at: *task }));
+                    } else if answers.get(line_id(at)).clicked {
+                        acts.push(Act::Run(Command::TodoToggle { at: *task }));
+                    }
+                }
                 _ => {}
             }
+        }
+        let task = |a: &Act| {
+            matches!(
+                a,
+                Act::Run(Command::TodoToggle { .. } | Command::TodoRemove { .. })
+            )
+        };
+        if acts.iter().any(task) {
+            self.ui.set_focus(field_id());
         }
         for act in acts {
             self.act(act);
@@ -430,6 +523,7 @@ pub struct Request {
     pub kind: Kind,
     pub output: String,
     pub center: f32,
+    pub room: u32,
     pub bar_width: f32,
 }
 
@@ -548,6 +642,15 @@ impl Popups {
         open
     }
 
+    fn height(&self, kind: &Kind, content: &[Line], room: u32) -> u32 {
+        let mut wanted = height_of(&self.look, content);
+        if *kind == Kind::Todo {
+            let m = Metrics::of(&self.look.theme);
+            wanted = wanted.max((m.menu_row_h * TODO_ROWS).ceil() as u32);
+        }
+        wanted.min(room.max(1))
+    }
+
     fn spawn(&mut self, request: Request, shown: Shown) -> Open {
         let today = jiff::Zoned::now().date();
         let content = lines(
@@ -555,20 +658,20 @@ impl Popups {
             &self.hub.snapshot(),
             &self.settings,
             today,
-            0,
+            View::default(),
         );
         let width = match request.kind {
             Kind::Calendar => {
                 let m = Metrics::of(&self.look.theme);
                 (DAY_DP * DAYS as f32 + m.space(Space::Sm) * 2.0).ceil() as u32 + 2
             }
-            Kind::Menu(_) => self.settings.menu_width,
+            Kind::Menu(_) | Kind::Power => self.settings.menu_width,
             _ => self.settings.panel_width,
         };
         let layer = LayerOptions {
             layer: Layer::Overlay,
             anchor: Anchor::TOP | Anchor::LEFT,
-            size: (width, height_of(&self.look, &content)),
+            size: (width, self.height(&request.kind, &content, request.room)),
             margins: Margins {
                 left: placement(request.center, width, request.bar_width),
                 ..Margins::default()

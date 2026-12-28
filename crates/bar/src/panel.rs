@@ -5,7 +5,11 @@ use jiff::civil::Date;
 
 use crate::command::Command;
 use crate::net::{Interface, Kind as NetKind};
+use crate::session::Power;
 use crate::state::{Reading, State};
+use crate::system::PROFILES;
+
+const BODY_LINES: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -14,6 +18,17 @@ pub enum Kind {
     Volume,
     Network,
     Menu(String),
+    System,
+    Todo,
+    Notifications,
+    Power,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View {
+    pub month: i32,
+    pub bridges: bool,
+    pub asked: Option<Power>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +37,8 @@ pub enum Act {
     Finish(Command),
     Month(i32),
     Today,
+    Bridges,
+    Ask(Option<Power>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +76,16 @@ impl Entry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
+    Graph {
+        values: Vec<f32>,
+        max: Option<f32>,
+    },
+    Field(String),
+    Task {
+        at: usize,
+        text: String,
+        done: bool,
+    },
     Heading(String),
     Note(String),
     Entry(Entry),
@@ -204,7 +231,173 @@ fn interface(i: &Interface, default: bool) -> Line {
     )
 }
 
-fn network(state: &State, settings: &BarSettings) -> Vec<Line> {
+fn graph(values: &[u32], max: Option<f32>) -> Line {
+    Line::Graph {
+        values: values.iter().map(|v| *v as f32).collect(),
+        max,
+    }
+}
+
+fn entry(label: impl Into<String>, command: Command) -> Line {
+    Line::Entry(Entry::new(label, Act::Run(command)))
+}
+
+fn gibibytes(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
+}
+
+fn degrees(temp: Option<u32>) -> String {
+    temp.map_or(String::new(), |t| format!(", {t}°C"))
+}
+
+fn told<'a, T>(reading: &'a Reading<T>, waiting: &str) -> Result<&'a T, Vec<Line>> {
+    match reading {
+        Reading::Ready(v) => Ok(v),
+        Reading::Waiting => Err(vec![Line::Note(waiting.into())]),
+        Reading::Failed(why) => Err(vec![Line::Note(why.clone())]),
+    }
+}
+
+fn stats(state: &State, settings: &BarSettings) -> Vec<Line> {
+    let s = match told(&state.system, "Reading the system") {
+        Ok(s) => s,
+        Err(lines) => return lines,
+    };
+    let full = Some(100.0);
+    let mut lines = vec![
+        Line::Heading(format!("CPU {}%{}", s.cpu, degrees(s.cpu_temp))),
+        graph(&s.cpu_history, full),
+    ];
+    if s.cpu_temp.is_some() {
+        lines.push(graph(&s.temp_history, full));
+    }
+    lines.push(Line::Heading(format!(
+        "Memory {} of {} GiB",
+        gibibytes(s.memory_used),
+        gibibytes(s.memory_total)
+    )));
+    lines.push(graph(&s.memory_history, full));
+    for (at, gpu) in s.gpus.iter().enumerate() {
+        let watts = gpu.watts.map_or(String::new(), |w| format!(", {w} W"));
+        lines.push(Line::Heading(format!(
+            "GPU {at} {}%{}{watts}",
+            gpu.busy,
+            degrees(gpu.temp)
+        )));
+        lines.push(graph(&gpu.busy_history, full));
+        lines.push(Line::Note(format!(
+            "VRAM {} of {} GiB",
+            gibibytes(gpu.memory_used),
+            gibibytes(gpu.memory_total)
+        )));
+    }
+    if let Some(fans) = &s.fans {
+        let rpm: Vec<_> = fans.fan_rpm.values().map(u32::to_string).collect();
+        lines.push(Line::Heading(format!("Fans, case {}%", fans.case_pct)));
+        if !rpm.is_empty() {
+            lines.push(Line::Note(format!("{} rpm", rpm.join(" / "))));
+        }
+        for profile in PROFILES {
+            let command = Command::FanProfile {
+                profile: profile.into(),
+            };
+            lines.push(Line::Entry(
+                Entry::new(profile, Act::Run(command)).marked(profile == fans.profile),
+            ));
+        }
+    }
+    if !settings.system_monitor.is_empty() {
+        lines.push(Line::Rule);
+        lines.push(Line::Entry(Entry::new(
+            "Open system monitor",
+            Act::Finish(Command::SystemMonitor),
+        )));
+    }
+    lines
+}
+
+fn todo(state: &State) -> Vec<Line> {
+    let items = match told(&state.todo, "Reading the list") {
+        Ok(items) => items,
+        Err(lines) => return lines,
+    };
+    let left = items.iter().filter(|i| !i.done).count();
+    let mut lines = vec![
+        Line::Heading(format!("Todo, {left} left")),
+        Line::Field("Add a task and press Enter".into()),
+    ];
+    if items.is_empty() {
+        lines.push(Line::Note("Nothing to do".into()));
+    }
+    lines.extend(items.iter().enumerate().map(|(at, item)| Line::Task {
+        at,
+        text: item.text.clone(),
+        done: item.done,
+    }));
+    if items.len() > left {
+        lines.push(Line::Rule);
+        lines.push(entry("Clear done", Command::TodoClear));
+    }
+    lines
+}
+
+fn notices(state: &State) -> Vec<Line> {
+    let notes = match told(&state.notes, "Looking for the notification daemon") {
+        Ok(notes) => notes,
+        Err(lines) => return lines,
+    };
+    let title = match notes.paused {
+        true => "Notifications, paused",
+        false => "Notifications",
+    };
+    let pause = match notes.paused {
+        true => "Resume",
+        false => "Pause",
+    };
+    let mut lines = vec![
+        Line::Heading(title.into()),
+        entry(
+            pause,
+            Command::NotesPause {
+                paused: !notes.paused,
+            },
+        ),
+    ];
+    if notes.history.is_empty() {
+        lines.push(Line::Note("No notifications".into()));
+        return lines;
+    }
+    lines.push(entry("Clear", Command::NotesClear));
+    for past in &notes.history {
+        lines.push(Line::Rule);
+        lines.push(entry(
+            format!("{}: {}", past.note.app, past.note.summary),
+            Command::NotesForget { id: past.id },
+        ));
+        let body = past.note.body.lines().filter(|l| !l.trim().is_empty());
+        lines.extend(body.take(BODY_LINES).map(|l| Line::Note(l.into())));
+    }
+    lines
+}
+
+fn power(asked: Option<Power>) -> Vec<Line> {
+    match asked {
+        None => Power::ALL
+            .into_iter()
+            .map(|p| Line::Entry(Entry::new(p.label(), Act::Ask(Some(p)))))
+            .collect(),
+        Some(action) => vec![
+            Line::Heading(format!("{} now?", action.label())),
+            Line::Entry(Entry::new(
+                action.label(),
+                Act::Finish(Command::Power { action }),
+            )),
+            Line::Entry(Entry::new("Cancel", Act::Ask(None))),
+        ],
+    }
+}
+
+fn network(state: &State, settings: &BarSettings, bridges: bool) -> Vec<Line> {
     let net = match &state.network {
         Reading::Ready(net) => net,
         Reading::Waiting => return vec![Line::Note("Reading the network".into())],
@@ -222,11 +415,24 @@ fn network(state: &State, settings: &BarSettings) -> Vec<Line> {
         }
         None => lines.push(Line::Heading("No default route".into())),
     }
+    if net.route().is_some() {
+        lines.push(graph(&net.down_history, None));
+        lines.push(graph(&net.up_history, None));
+    }
     lines.push(Line::Rule);
+    let hidden = |i: &&Interface| i.kind == NetKind::Virtual;
     for i in &net.interfaces {
-        if !matches!(i.kind, NetKind::Loopback | NetKind::Virtual) {
+        if i.kind != NetKind::Loopback && (bridges || !hidden(&i)) {
             lines.push(interface(i, net.default.as_ref() == Some(&i.name)));
         }
+    }
+    let count = net.interfaces.iter().filter(hidden).count();
+    if count > 0 {
+        let label = match bridges {
+            true => "Hide bridges and containers".into(),
+            false => format!("Show {count} bridges and containers"),
+        };
+        lines.push(Line::Entry(Entry::new(label, Act::Bridges)));
     }
     lines.push(Line::Note("Click an interface to copy its address".into()));
     if !settings.network_editor.is_empty() {
@@ -282,17 +488,21 @@ pub fn lines(
     state: &State,
     settings: &BarSettings,
     today: Date,
-    month: i32,
+    view: View,
 ) -> Vec<Line> {
     match kind {
         Kind::Apps => Vec::new(),
-        Kind::Calendar => calendar(today, month),
+        Kind::Calendar => calendar(today, view.month),
+        Kind::System => stats(state, settings),
+        Kind::Todo => todo(state),
+        Kind::Notifications => notices(state),
+        Kind::Power => power(view.asked),
         Kind::Volume => match &state.audio {
             Reading::Ready(audio) => volume(audio, settings),
             Reading::Waiting => vec![Line::Note("Reading the sound server".into())],
             Reading::Failed(why) => vec![Line::Note(why.clone())],
         },
-        Kind::Network => network(state, settings),
+        Kind::Network => network(state, settings, view.bridges),
         Kind::Menu(address) => menu(state, address),
     }
 }

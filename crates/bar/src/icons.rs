@@ -10,6 +10,27 @@ const WIRED: &str = "M4 4h16v11h-4v5H8v-5H4z M7 7v4h2V7z M11 7v4h2V7z M15 7v4h2V
 
 const WIFI: &str = "M1 8C7 2.5 17 2.5 23 8L21 10.4C16 6 8 6 3 10.4z M5 12.6C9 9 15 9 19 12.6L17 15C14 12.4 10 12.4 7 15z M9 17.2C11 15.4 13 15.4 15 17.2L12 21z";
 
+const BELL: &str = "M12 2C13 2 14 3 14 4C17 5 18 8 18 11V15L20 18H4L6 15V11C6 8 7 5 10 4C10 3 11 2 12 2z M9.5 20H14.5C14 23 10 23 9.5 20z";
+
+const LIST: &str =
+    "M3 4h4v4H3z M10 5h11v2H10z M3 10h4v4H3z M10 11h11v2H10z M3 16h4v4H3z M10 17h11v2H10z";
+
+const POWER: &str = "M11 2H13V12H11z M7 4.5L8 6.2C6 7.5 5 9.6 5 12C5 16 8 19 12 19C16 19 19 16 19 12C19 9.6 18 7.5 16 6.2L17 4.5C19.5 6 21 8.8 21 12C21 17 17 21 12 21C7 21 3 17 3 12C3 8.8 4.5 6 7 4.5z";
+
+pub const DRAWN: [fn() -> Option<Icon>; 5] = [wired, wifi, bell, list, power];
+
+pub fn bell() -> Option<Icon> {
+    Icon::custom("glass-shell.bell", BELL, 24.0, 24.0).ok()
+}
+
+pub fn list() -> Option<Icon> {
+    Icon::custom("glass-shell.list", LIST, 24.0, 24.0).ok()
+}
+
+pub fn power() -> Option<Icon> {
+    Icon::custom("glass-shell.power", POWER, 24.0, 24.0).ok()
+}
+
 pub fn wired() -> Option<Icon> {
     Icon::custom("glass-shell.wired", WIRED, 24.0, 24.0).ok()
 }
@@ -121,6 +142,13 @@ pub fn resolve(art: &Art, side: u32) -> Result<Bitmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_drawn_icon_has_a_path_the_painter_can_read() {
+        for (at, icon) in DRAWN.iter().enumerate() {
+            assert!(icon().is_some(), "icon {at} is blank");
+        }
+    }
 
     fn pixmap(side: i32, bytes: usize) -> Pixmap {
         Pixmap {

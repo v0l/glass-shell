@@ -7,6 +7,7 @@ use netdev::interface::types::InterfaceType;
 use serde::Serialize;
 
 use crate::state::{Hub, Reading};
+use crate::system::push;
 
 const EVERY: Duration = Duration::from_secs(2);
 
@@ -34,6 +35,8 @@ pub struct Interface {
 pub struct Network {
     pub default: Option<String>,
     pub interfaces: Vec<Interface>,
+    pub down_history: Vec<u32>,
+    pub up_history: Vec<u32>,
 }
 
 impl Network {
@@ -110,14 +113,24 @@ pub fn read(counters: &mut Counters) -> Result<Network> {
     Ok(Network {
         default,
         interfaces,
+        down_history: Vec::new(),
+        up_history: Vec::new(),
     })
 }
 
 pub fn watch(hub: Arc<Hub>) {
     let mut counters = Counters::default();
     let mut route = None;
+    let (mut down, mut up) = (Vec::new(), Vec::new());
     loop {
-        let next = Reading::of(read(&mut counters));
+        let mut next = Reading::of(read(&mut counters));
+        if let Reading::Ready(net) = &mut next {
+            let (now_down, now_up) = net.route().map_or((0, 0), |r| (r.down_per_s, r.up_per_s));
+            push(&mut down, u32::try_from(now_down).unwrap_or(u32::MAX));
+            push(&mut up, u32::try_from(now_up).unwrap_or(u32::MAX));
+            net.down_history.clone_from(&down);
+            net.up_history.clone_from(&up);
+        }
         let now = next.ready().and_then(|n| n.default.clone());
         if now != route {
             log::info!("default route on {now:?}");

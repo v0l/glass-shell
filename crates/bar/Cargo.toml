@@ -24,6 +24,12 @@ tracing = { version = "0.1", features = ["log"] }
 freedesktop-icons = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 wl-clipboard-rs = "0.9"
+sysinfo = { version = "0.40.5", default-features = false, features = ["component", "system"] }
+nvml-wrapper = "0.13"
+amdgpu-sysfs = "0.22"
+notify = "9"
+xdg = "3"
+notifications = { version = "0.1.0", path = "../notifications" }
 
 [dev-dependencies]
 glass_bench = { workspace = true, features = ["check"] }
