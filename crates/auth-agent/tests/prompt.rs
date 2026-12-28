@@ -224,11 +224,20 @@ fn a_visible_question_shows_what_is_typed() {
 }
 
 #[test]
-fn the_prompt_closes_when_asked() {
-    let mut rig = Rig::new(1);
-    let closer = glass_shell::popup::Closer::default();
-    closer.ask();
-    closer.deliver(&mut rig.prompt);
+fn the_prompt_closes_on_a_click_outside() {
+    let rig = Rig::new(1);
+    let (w, h) = rig.size;
+    let mut wrapped = glass_shell::popup::Dismissable::new(rig.prompt, Default::default());
+    wrapped.resized(w, h, 1.0);
+    wrapped.input(Event::PointerMoved(Point { x: -30.0, y: 10.0 }));
+    wrapped.input(Event::PointerButton {
+        button: Button::Left,
+        down: true,
+    });
+    let mut rig = Rig {
+        prompt: wrapped.app,
+        ..rig
+    };
     rig.draw();
     assert_eq!(rig.outcome(), Some(Outcome::Dismissed));
 }

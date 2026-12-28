@@ -12,7 +12,7 @@ use glass_bench::widgets::{
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::{self, scale};
 use glass_shell::config::BarSettings;
-use glass_shell::popup::{self, Closer, Surface};
+use glass_shell::popup::{self, Closer};
 use glass_shell::theme::{Panel, marked_row};
 use jiff::civil::Date;
 
@@ -452,10 +452,6 @@ impl Popups {
             done: Arc::default(),
         };
         let (closer, done) = (open.closer.clone(), open.done.clone());
-        let surface = match request.kind {
-            Kind::Menu(_) => Surface::TrayMenu,
-            _ => Surface::BarPanel,
-        };
         let (look, hub, runner) = (self.look, self.hub.clone(), self.runner.clone());
         let (settings, software) = (self.settings.clone(), self.software);
         let kind = request.kind;
@@ -471,7 +467,7 @@ impl Popups {
                     software,
                     ..Options::default()
                 };
-                let run = popup::run(surface, layer.clone(), options, closer.clone(), move |_| {
+                let run = popup::run(layer.clone(), options, closer.clone(), move |_| {
                     seen.store(true, Ordering::Release);
                     Popup::new(
                         look,

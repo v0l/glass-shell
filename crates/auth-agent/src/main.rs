@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
 use glass_shell::app::{self, ConfigVerb, Session, config, or_software, out, out_json};
 use glass_shell::logging::REVISION;
-use glass_shell::popup::{self, Closer, Surface};
+use glass_shell::popup::{self, Closer};
 use glass_shell::theme::{self, EDGE_GAP};
 
 const PAM_SERVICES: [&str; 2] = ["/etc/pam.d/polkit-1", "/usr/lib/pam.d/polkit-1"];
@@ -183,17 +183,11 @@ fn show(cx: &Session, job: &Job, start: &Start, software: bool) -> Result<Outcom
             software,
             ..Options::default()
         };
-        let done = popup::run(
-            Surface::PasswordPrompt,
-            layer(size),
-            options,
-            Closer::default(),
-            move |_| {
-                seen.set(true);
-                let flow = Flow::new(request.clone(), start.clone(), inbox.clone());
-                Prompt::new(look, flow)
-            },
-        );
+        let done = popup::run(layer(size), options, Closer::default(), move |_| {
+            seen.set(true);
+            let flow = Flow::new(request.clone(), start.clone(), inbox.clone());
+            Prompt::new(look, flow)
+        });
         (done, made.get())
     })?;
     Ok(finished

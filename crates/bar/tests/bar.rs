@@ -18,6 +18,7 @@ use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::config::BarSettings;
+use glass_shell::popup::{Closer, Dismissable};
 use glass_shell::theme::surface_radii;
 use jiff::Zoned;
 
@@ -567,8 +568,18 @@ fn the_network_panel_copies_an_address() {
     );
 }
 
+fn click_outside(app: &mut dyn WindowApp, x: f32, y: f32) {
+    app.input(Event::PointerMoved(Point { x, y }));
+    for down in [true, false] {
+        app.input(Event::PointerButton {
+            button: Button::Left,
+            down,
+        });
+    }
+}
+
 #[test]
-fn every_panel_and_tray_menu_closes_when_asked() {
+fn every_panel_and_tray_menu_closes_on_a_click_outside() {
     let kinds = [
         Kind::Network,
         Kind::Volume,
@@ -578,11 +589,12 @@ fn every_panel_and_tray_menu_closes_when_asked() {
     for kind in kinds {
         let mut p = panel(kind.clone(), 1.0);
         assert_eq!(p.popup.flow(), Run::Continue, "{kind:?}");
-        let closer = glass_shell::popup::Closer::default();
-        closer.ask();
-        closer.deliver(&mut p.popup);
-        p.settle();
-        assert_eq!(p.popup.flow(), Run::Exit, "{kind:?}");
+        let (w, h) = p.size;
+        let mut wrapped = Dismissable::new(p.popup, Closer::default());
+        wrapped.resized(w, h, 1.0);
+        click_outside(&mut wrapped, -20.0, 5.0);
+        wrapped.app.step(&mut p.meas, 1.0 / 60.0);
+        assert_eq!(wrapped.flow(), Run::Exit, "{kind:?}");
     }
 }
 

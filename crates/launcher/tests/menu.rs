@@ -146,11 +146,21 @@ fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
 }
 
 #[test]
-fn the_menu_closes_when_asked() {
-    let mut r = rig(&["one"], 4, 400, 1.0, None);
-    let closer = glass_shell::popup::Closer::default();
-    closer.ask();
-    closer.deliver(&mut r.menu);
+fn the_menu_closes_on_a_click_outside() {
+    use glass_bench::core::input::{Button, Event, Point};
+    let r = rig(&["one"], 4, 400, 1.0, None);
+    let (w, h) = r.px;
+    let mut wrapped = glass_shell::popup::Dismissable::new(r.menu, Default::default());
+    wrapped.resized(w as u32, h as u32, 1.0);
+    wrapped.input(Event::PointerMoved(Point { x: w + 40.0, y: h }));
+    wrapped.input(Event::PointerButton {
+        button: Button::Left,
+        down: true,
+    });
+    let mut r = Rig {
+        menu: wrapped.app,
+        ..r
+    };
     r.settle();
     assert_eq!(r.menu.flow(), glass_bench::layer_run::Flow::Exit);
 }
