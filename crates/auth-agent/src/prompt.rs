@@ -14,6 +14,10 @@ use glass_bench::widgets::{
 use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
+use glass_shell::theme::size::{
+    LABEL_DP, TITLEBAR_DP, WINDOW_BUTTON_DP, WINDOW_CLOSE_DP, WINDOW_GAP_DP, WINDOW_ICON_DP,
+    WINDOW_NOTE_DP,
+};
 use glass_shell::theme::{self, Edge, Panel, hairline};
 
 use crate::flow::{Flow, Note, Request, Secret};
@@ -24,13 +28,6 @@ const DETAIL_LINES: usize = 2;
 const NOTE_LINES: usize = 2;
 const USER_COLUMNS: u32 = 2;
 const TITLE: &str = "Authentication required";
-const TITLE_DP: f32 = 26.0;
-const CLOSE_DP: f32 = 18.0;
-const LOCK_DP: f32 = 40.0;
-const LABEL_DP: f32 = 66.0;
-const BUTTON_DP: f32 = 88.0;
-const GAP_DP: f32 = 4.0;
-const NOTE_DP: f32 = 30.0;
 const LOCK: &str = "M12 1C15.500 1 18 3.500 18 7V10H21V23H3V10H6V7C6 3.500 8.500 1 12 1Z M12 4C10.300 4 9 5.300 9 7V10H15V7C15 5.300 13.700 4 12 4Z";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,19 +119,21 @@ fn screen(shown: &Shown, t: &mut Tree) {
     let request = shown.request;
     t.col().align(Align::Stretch);
     t.row()
-        .h(TITLE_DP)
+        .h(TITLEBAR_DP)
         .pad_xy(Space::Sm, Space::None)
         .align(Align::Center);
-    t.col().w(CLOSE_DP);
+    t.col().w(WINDOW_CLOSE_DP);
     t.end();
     t.spacer().flex(1.0);
     t.label(TITLE).role(Role::Title).wrap_lines(1);
     t.spacer().flex(1.0);
-    t.button(close_button(), "\u{d7}").w(CLOSE_DP).h(CLOSE_DP);
+    t.button(close_button(), "\u{d7}")
+        .w(WINDOW_CLOSE_DP)
+        .h(WINDOW_CLOSE_DP);
     t.end();
     t.row().pad(Space::Lg).gap(Space::Lg).align(Align::Start);
-    t.col().w(LOCK_DP).align(Align::Center);
-    t.custom(lock_slot(), LOCK_DP, LOCK_DP);
+    t.col().w(WINDOW_ICON_DP).align(Align::Center);
+    t.custom(lock_slot(), WINDOW_ICON_DP, WINDOW_ICON_DP);
     t.end();
     t.col().flex(1.0).gap(Space::Xs).align(Align::Stretch);
     t.label(&request.message)
@@ -143,7 +142,7 @@ fn screen(shown: &Shown, t: &mut Tree) {
     if let Some(command) = &request.command {
         t.label(command).dim().wrap_lines(DETAIL_LINES);
     }
-    t.col().h(GAP_DP);
+    t.col().h(WINDOW_GAP_DP);
     t.end();
     t.row().gap(Space::Sm).align(Align::Center);
     t.label("User").w(LABEL_DP).wrap_lines(1);
@@ -171,7 +170,7 @@ fn screen(shown: &Shown, t: &mut Tree) {
         .default_focus()
         .flex(1.0);
     t.end();
-    t.col().h(NOTE_DP).align(Align::Stretch);
+    t.col().h(WINDOW_NOTE_DP).align(Align::Stretch);
     match shown.note {
         Some(text) => {
             t.label(text).role(Role::Caption).wrap_lines(NOTE_LINES);
@@ -187,7 +186,7 @@ fn screen(shown: &Shown, t: &mut Tree) {
     t.row().gap(Space::Sm);
     t.spacer().flex(1.0);
     t.button(cancel_button(), "Cancel")
-        .min_w(BUTTON_DP)
+        .min_w(WINDOW_BUTTON_DP)
         .effects(theme::button_style());
     let accept = if shown.stopped {
         "Try again"
@@ -195,7 +194,7 @@ fn screen(shown: &Shown, t: &mut Tree) {
         "Authenticate"
     };
     t.button(accept_button(), accept)
-        .min_w(BUTTON_DP)
+        .min_w(WINDOW_BUTTON_DP)
         .selected(shown.ready)
         .effects(match shown.ready {
             true => theme::primary_style(),
@@ -349,7 +348,7 @@ impl Prompt {
         let rect = Rect::new(0.0, 0.0, width, height);
         let window = theme::named(&theme, "window");
         let panel = Panel::fill(p, &theme, factor, translucent, rect, Edge::Around, window);
-        let bar = (TITLE_DP * factor).round();
+        let bar = (TITLEBAR_DP * factor).round();
         let title = Rect::new(0.0, 0.0, width, bar);
         panel.stripe(p, title, theme::named(&theme, "titlebar"));
         let rule = hairline(factor);

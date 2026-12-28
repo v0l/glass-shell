@@ -13,9 +13,7 @@ use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, O
 use glass_shell::app::{self, ConfigVerb, Session, config, or_software, out, out_json};
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Closer, Place};
-use glass_shell::theme;
-
-const SCRIM: f32 = 0.45;
+use glass_shell::theme::{self, size::WINDOW_SCRIM};
 
 const PAM_SERVICES: [&str; 2] = ["/etc/pam.d/polkit-1", "/usr/lib/pam.d/polkit-1"];
 
@@ -155,7 +153,10 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             preferred: 0,
         };
         let size = surface_size(&look, cx.settings.auth.width, &sample);
-        let place = Place::Centred { size, scrim: SCRIM };
+        let place = Place::Centred {
+            size,
+            scrim: WINDOW_SCRIM,
+        };
         let report = layer_run::probe(
             place.layer(layer(size)),
             Options {
@@ -175,11 +176,13 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     })
 }
 
-fn show(cx: &Session, job: &Job, start: &Start, software: bool) -> Result<Outcome> {
+fn show(cx: &Session, job: &Job, start: &Start, software: bool, warm: &Warm) -> Result<Outcome> {
     let look = theme::look(&cx.settings.theme_text()?)?;
     let size = surface_size(&look, cx.settings.auth.width, &job.request);
-    let place = Place::Centred { size, scrim: SCRIM };
-    let warm = Warm::default();
+    let place = Place::Centred {
+        size,
+        scrim: WINDOW_SCRIM,
+    };
     let finished = or_software(software, |software| {
         let (request, start, inbox) = (job.request.clone(), start.clone(), job.inbox.clone());
         let made = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -193,7 +196,7 @@ fn show(cx: &Session, job: &Job, start: &Start, software: bool) -> Result<Outcom
             layer(size),
             options,
             (place, look.theme),
-            &warm,
+            warm,
             Closer::default(),
             move |_| {
                 seen.set(true);
@@ -279,6 +282,7 @@ fn listen(cx: &Session, headless: bool, software: bool) -> Result<u8> {
     theme::look(&cx.settings.theme_text()?)?;
     let jobs = agent::serve(session)?;
     let start = helper::polkit();
+    let warm = Warm::default();
     while let Ok(job) = jobs.recv_blocking() {
         if job.reply.is_closed() {
             log::info!("{} was withdrawn while queued", job.request.action);
@@ -288,7 +292,7 @@ fn listen(cx: &Session, headless: bool, software: bool) -> Result<u8> {
         let outcome = if headless {
             narrate(cx, &job, &start)
         } else {
-            show(cx, &job, &start, software)
+            show(cx, &job, &start, software, &warm)
         };
         match outcome {
             Ok(outcome) => {

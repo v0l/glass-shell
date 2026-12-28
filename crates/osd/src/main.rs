@@ -194,13 +194,15 @@ fn layer(run: &Run) -> Result<LayerOptions> {
     let width = run.cx.settings.osd.width;
     let gap = run.cx.settings.osd.margin;
     let item = anchor::path().and_then(|p| anchor::read(&p));
+    let right = anchor::right_margin(item, width, gap);
+    log::info!("overlay {right} px from the right, volume item at {item:?}");
     Ok(place.layer(LayerOptions {
         layer: Layer::Overlay,
         anchor: Anchor::TOP | Anchor::RIGHT,
         size: surface_size(&theme, width),
         margins: Margins {
             top: i32::try_from(gap).unwrap_or(i32::MAX),
-            right: anchor::right_margin(item, width, gap),
+            right,
             ..Margins::default()
         },
         ..LayerOptions::default()

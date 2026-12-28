@@ -20,6 +20,9 @@ titlebar_edge = "#b9bfc7"
 [panel.frame]
 radius = 3.0
 
+[list_row.frame]
+radius = 0.0
+
 [text_input.frame]
 radius = 3.0
 pad = 7.0

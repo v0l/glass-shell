@@ -139,6 +139,7 @@ pub struct Placed<A> {
     pub app: A,
     place: Place,
     backdrop: glass_bench::Color,
+    shade: glass_bench::Color,
     surface: (u32, u32),
     factor: f64,
     opaque: bool,
@@ -150,6 +151,7 @@ impl<A: Content> Placed<A> {
             app,
             place,
             backdrop: theme.ink,
+            shade: theme.paper,
             surface: (1, 1),
             factor: 1.0,
             opaque: false,
@@ -179,14 +181,17 @@ impl<A: Content> WindowApp for Placed<A> {
     }
 
     fn input(&mut self, event: Event) {
+        let shift = |at: Point, inner: Rect| Point {
+            x: at.x - inner.x,
+            y: at.y - inner.y,
+        };
         let event = match event {
-            Event::PointerMoved(at) => {
-                let inner = self.rect();
-                Event::PointerMoved(Point {
-                    x: at.x - inner.x,
-                    y: at.y - inner.y,
-                })
-            }
+            Event::PointerMoved(at) => Event::PointerMoved(shift(at, self.rect())),
+            Event::Touch { id, phase, at } => Event::Touch {
+                id,
+                phase,
+                at: shift(at, self.rect()),
+            },
             other => other,
         };
         self.app.input(event);
@@ -205,6 +210,7 @@ impl<A: Content> WindowApp for Placed<A> {
                 p.fill(whole, 0.0, glass_bench::Color::BLACK.alpha(scrim));
             }
             Place::Inset(_) if !self.opaque => {}
+            Place::Centred { .. } => p.fill(whole, 0.0, self.shade),
             _ => p.fill(whole, 0.0, self.backdrop),
         }
         p.push_translate(inner.x, inner.y);
@@ -340,7 +346,47 @@ pub fn run<A: Content + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glass_bench::core::input::TouchPhase;
     use std::path::Path;
+
+    struct Seen(Vec<(f32, f32)>);
+
+    impl WindowApp for Seen {
+        fn input(&mut self, event: Event) {
+            match event {
+                Event::PointerMoved(at) | Event::Touch { at, .. } => self.0.push((at.x, at.y)),
+                _ => {}
+            }
+        }
+
+        fn frame(&mut self, _: &mut Renderer, _: f32, width: f32, height: f32) -> Painter {
+            Painter::new(width, height)
+        }
+    }
+
+    impl Content for Seen {
+        fn draw(&mut self, _: &mut Renderer, _: f32, _: &mut Painter, _: f32, _: f32) {}
+    }
+
+    #[test]
+    fn pointer_and_touch_land_in_the_panel_and_not_its_shadow() {
+        let theme = crate::theme::theme("").unwrap();
+        let place = Place::Inset(crate::theme::bleed(&theme));
+        let mut placed = Placed::new(Seen(Vec::new()), place, &theme);
+        placed.resized(400, 300, 1.0);
+        let panel = placed.rect();
+        let at = Point {
+            x: panel.x + 5.0,
+            y: panel.y + 7.0,
+        };
+        placed.input(Event::PointerMoved(at));
+        placed.input(Event::Touch {
+            id: 1,
+            phase: TouchPhase::Started,
+            at,
+        });
+        assert_eq!(placed.app.0, [(5.0, 7.0), (5.0, 7.0)]);
+    }
 
     fn sources(dir: &Path, found: &mut Vec<(String, String)>, crates: &Path) {
         for entry in std::fs::read_dir(dir).unwrap() {

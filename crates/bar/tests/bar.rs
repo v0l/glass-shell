@@ -608,6 +608,35 @@ fn every_panel_and_tray_menu_closes_on_a_click_outside() {
 }
 
 #[test]
+fn a_panel_shows_no_focus_ring_until_a_key_is_pressed() {
+    let ringed = |p: &mut Panel| {
+        p.settle();
+        let (w, h) = (p.size.0 as f32, p.size.1 as f32);
+        p.popup
+            .paint(w, h, false)
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Quad(q, _) if q.misc[1] >= 2.0 && q.misc[2] > 0.0))
+            .count()
+    };
+    let mut p = panel(Kind::Menu(":1.9".into()), 1.0);
+    let keyboard = ringed(&mut p);
+    let mut p = panel(Kind::Menu(":1.9".into()), 1.0);
+    p.popup = p.popup.pointer_first();
+    let opened = ringed(&mut p);
+    assert!(opened < keyboard, "{opened} {keyboard}");
+    for down in [true, false] {
+        p.popup.input(Event::Key {
+            key: KeyName::Down,
+            down,
+            mods: Mods::default(),
+            repeat: false,
+        });
+    }
+    assert!(ringed(&mut p) > opened);
+}
+
+#[test]
 fn the_calendar_turns_months_and_escape_closes_it() {
     let mut p = panel(Kind::Calendar, 1.0);
     let month = |p: &Panel| p.popup.shown()[0].clone();

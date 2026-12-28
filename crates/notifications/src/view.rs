@@ -12,14 +12,13 @@ use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Sp
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
+use glass_shell::theme::size::{CARD_CLOSE_DP, CARD_STRIPE_DP};
 use glass_shell::theme::{self, Edge, HOVER_ALPHA, Panel};
 
 use crate::center::{DEFAULT_ACTION, Entry, Reason, Urgency};
 use crate::hub::{Hub, Wake};
 
-const STRIPE_DP: f32 = 3.0;
 const BODY_LINES: usize = 6;
-const CLOSE_DP: f32 = 14.0;
 
 pub fn card_id(id: u32) -> Id {
     Id::new("card").index(id)
@@ -79,8 +78,8 @@ fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
         t.label(title).role(Role::Title).flex(1.0).wrap_lines(2);
         t.label(&source).role(Role::Caption).dim().wrap_lines(1);
         t.button(close_id(entry.id), "\u{d7}")
-            .w(CLOSE_DP)
-            .h(CLOSE_DP);
+            .w(CARD_CLOSE_DP)
+            .h(CARD_CLOSE_DP);
         t.end();
         if !note.body.is_empty() {
             let body = t.label(&note.body).wrap_lines(BODY_LINES);
@@ -89,13 +88,15 @@ fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
             }
         }
         if note.actions.iter().any(|a| a.key != DEFAULT_ACTION) {
-            t.wrap().pad_xy(Space::None, Space::Xs).gap(Space::Sm);
+            t.col().pad_xy(Space::None, Space::Xs).align(Align::End);
+            t.wrap().gap(Space::Sm);
             for (at, action) in note.actions.iter().enumerate() {
                 if action.key != DEFAULT_ACTION {
                     t.button(action_id(entry.id, at), &action.label)
                         .effects(theme::button_style());
                 }
             }
+            t.end();
             t.end();
         }
         t.end();
@@ -325,7 +326,7 @@ impl View {
         let critical = theme::named(&theme, "critical");
         for (panel, rect, hot) in &cards {
             if *hot {
-                let stripe = (STRIPE_DP * factor).round();
+                let stripe = (CARD_STRIPE_DP * factor).round();
                 panel.stripe(p, Rect::new(rect.x, rect.y, stripe, rect.h), critical);
             }
         }

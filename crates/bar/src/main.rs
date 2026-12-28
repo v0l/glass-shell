@@ -18,7 +18,6 @@ use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::logging::REVISION;
-use glass_shell::popup;
 use glass_shell::theme;
 use tokio::runtime::Runtime;
 
@@ -457,7 +456,7 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
             ..Options::default()
         };
         let anchor = anchor.clone();
-        let done = popup::surface(layer(settings.height), options, &warm, move |output| {
+        let done = layer_run::run(layer(settings.height), options, move |output| {
             seen.set(true);
             let popups = popups.clone();
             let mut strip = Strip::new(

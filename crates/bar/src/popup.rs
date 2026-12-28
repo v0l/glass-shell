@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::nav::NavStack;
@@ -16,6 +17,7 @@ use glass_shell::app::{self, scale};
 use glass_shell::audio::Target as Sound;
 use glass_shell::config::BarSettings;
 use glass_shell::popup::{self, Closer, Content, Place};
+use glass_shell::theme::size::{DAY_DP, DAY_ROW_DP, LABEL_DP, MONTH_ROW_DP, VALUE_DP};
 use glass_shell::theme::{self, Edge, Panel};
 use jiff::civil::Date;
 
@@ -24,11 +26,6 @@ use crate::panel::{Act, Kind, Line, lines};
 use crate::state::{Hub, Shown, State, Wake};
 
 const DAYS: usize = 7;
-const DAY_ROW_DP: f32 = 21.0;
-const MONTH_ROW_DP: f32 = 26.0;
-const LABEL_DP: f32 = 66.0;
-const DAY_DP: f32 = 30.0;
-const VALUE_DP: f32 = 34.0;
 const NAMES: [&str; DAYS] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -251,6 +248,11 @@ impl Popup {
         }
     }
 
+    pub fn pointer_first(mut self) -> Popup {
+        self.ui.set_pointer_override(Some(true));
+        self
+    }
+
     pub fn shown(&self) -> &[Line] {
         &self.shown
     }
@@ -298,6 +300,10 @@ impl Popup {
                 } => {
                     self.closed |= *down;
                     false
+                }
+                Event::Key { down: true, .. } => {
+                    self.ui.set_pointer_override(None);
+                    true
                 }
                 _ => true,
             })
@@ -447,6 +453,7 @@ pub struct Popups {
     pub software: bool,
     pub warm: Warm,
     open: Option<Open>,
+    drawing: Option<JoinHandle<()>>,
     serial: u64,
 }
 
@@ -467,6 +474,7 @@ impl Popups {
             software,
             warm,
             open: None,
+            drawing: None,
             serial: 0,
         }
     }
@@ -540,7 +548,7 @@ impl Popups {
         open
     }
 
-    fn spawn(&self, request: Request, shown: Shown) -> Open {
+    fn spawn(&mut self, request: Request, shown: Shown) -> Open {
         let today = jiff::Zoned::now().date();
         let content = lines(
             &request.kind,
@@ -582,7 +590,8 @@ impl Popups {
         let place = Place::Inset(theme::hanging_bleed(&self.look.theme));
         let kind = request.kind;
         log::info!("open the {kind:?} panel on {}", request.output);
-        std::thread::spawn(move || {
+        let previous = self.drawing.take();
+        self.drawing = Some(after(previous, move || {
             let run = app::or_software(software, |software| {
                 let made = Arc::new(AtomicBool::new(false));
                 let seen = made.clone();
@@ -609,6 +618,7 @@ impl Popups {
                             settings.clone(),
                             today,
                         )
+                        .pointer_first()
                     },
                 );
                 (run, made.load(Ordering::Acquire))
@@ -619,9 +629,18 @@ impl Popups {
             done.store(true, Ordering::Release);
             closed(&hub, &shown);
             log::info!("panel closed");
-        });
+        }));
         open
     }
+}
+
+fn after(previous: Option<JoinHandle<()>>, job: impl FnOnce() + Send + 'static) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        if previous.is_some_and(|p| p.join().is_err()) {
+            log::error!("the panel before this one crashed");
+        }
+        job();
+    })
 }
 
 fn closed(hub: &Hub, shown: &Shown) {
@@ -635,6 +654,20 @@ fn closed(hub: &Hub, shown: &Shown) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_draws_only_after_the_one_before_it_has_finished() {
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (first, second) = (order.clone(), order.clone());
+        let slow = after(None, move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            first.lock().unwrap().push(1);
+        });
+        after(Some(slow), move || second.lock().unwrap().push(2))
+            .join()
+            .unwrap();
+        assert_eq!(*order.lock().unwrap(), [1, 2]);
+    }
 
     #[test]
     fn a_panel_stays_inside_the_bar() {

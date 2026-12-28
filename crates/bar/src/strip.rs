@@ -13,6 +13,7 @@ use glass_shell::anchor;
 use glass_shell::app::scale;
 use glass_shell::audio::Target;
 use glass_shell::config::BarSettings;
+use glass_shell::theme::size::{BAR_EDGE_DP, BAR_ICON_DP, WORKSPACE_DP};
 use glass_shell::theme::{self, hairline};
 use jiff::Zoned;
 
@@ -25,9 +26,6 @@ use crate::power::{Battery, Flow};
 use crate::state::{Hub, Reading, State, Wake};
 use crate::tray::Art;
 
-const EDGE_DP: f32 = 1.0;
-const ICON_DP: f32 = 12.0;
-const WORKSPACE_DP: f32 = 21.0;
 const LOW_PERCENT: u32 = 20;
 const APPS: &str = "Applications";
 
@@ -282,7 +280,7 @@ fn chip_node(t: &mut Tree, seen: &Seen, height: f32, has_picture: bool) {
     }
     let is_tray = matches!(seen.chip, Chip::Tray(_));
     if seen.icon && (!is_tray || has_picture) {
-        t.custom(seen.chip.slot(), ICON_DP, ICON_DP);
+        t.custom(seen.chip.slot(), BAR_ICON_DP, BAR_ICON_DP);
     }
     if is_tray {
         if !has_picture {
@@ -421,7 +419,7 @@ impl Strip {
     }
 
     fn height(&self) -> f32 {
-        (self.ui.scale.height_dp - EDGE_DP).max(1.0)
+        (self.ui.scale.height_dp - BAR_EDGE_DP).max(1.0)
     }
 
     fn under(&self, at: Option<Point>) -> Option<Chip> {
@@ -560,7 +558,7 @@ impl Strip {
     }
 
     fn pictures(&mut self, r: &mut Renderer) {
-        let side = (ICON_DP * self.ui.scale.factor).round() as u32;
+        let side = (BAR_ICON_DP * self.ui.scale.factor).round() as u32;
         let resized = std::mem::replace(&mut self.side, side) != side;
         let state = self.hub.snapshot();
         let items = state.tray.ready().map(Vec::as_slice).unwrap_or_default();
@@ -719,5 +717,5 @@ impl WindowApp for Strip {
 }
 
 pub fn row_height(bar_height: u32) -> f32 {
-    bar_height as f32 - EDGE_DP
+    bar_height as f32 - BAR_EDGE_DP
 }

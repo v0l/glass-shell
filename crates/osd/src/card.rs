@@ -6,17 +6,15 @@ use glass_bench::layer_run::{Flow, FrameTimes, WindowApp};
 use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::{Painter, Rect, Renderer, TextAlign, TextStyle, Theme};
 use glass_shell::popup::Content;
+use glass_shell::theme::size::{
+    OSD_DIGIT_EM, OSD_FRAME_DP, OSD_GAP_DP, OSD_ICON_DP, OSD_MUTED_ALPHA, OSD_PAD_DP,
+};
 use glass_shell::theme::{self, Edge, Panel, hairline};
 
 use crate::hub::Hub;
 use crate::state::Card;
 
-const PAD: f32 = 8.0;
-const ICON: f32 = 12.0;
-const GAP: f32 = 8.0;
-const MUTED_ALPHA: f32 = 0.35;
-const VALUE_W: f32 = 48.0;
-const FRAME_DP: f32 = 4.0;
+const VALUE_CHARS: usize = 4;
 const FULL: u32 = 100;
 
 const SUN: &str = "M12 7C14.760 7 17 9.240 17 12C17 14.760 14.760 17 12 17C9.240 17 7 14.760 7 12C7 9.240 9.240 7 12 7Z M11 1H13V5H11Z M11 19H13V23H11Z M1 11H5V13H1Z M19 11H23V13H19Z M3.500 4.900L4.900 3.500L7.700 6.300L6.300 7.700Z M16.300 17.700L17.700 16.300L20.500 19.100L19.100 20.500Z M19.100 3.500L20.500 4.900L17.700 7.700L16.300 6.300Z M6.300 16.300L7.700 17.700L4.900 20.500L3.500 19.100Z";
@@ -67,7 +65,7 @@ fn line(theme: &Theme) -> f32 {
 }
 
 pub fn surface_size(theme: &Theme, width: u32) -> (u32, u32) {
-    let height = line(theme) + FRAME_DP * 2.0 + theme.slider.track_h * 0.5;
+    let height = line(theme) + OSD_FRAME_DP * 2.0 + theme.slider.track_h * 0.5;
     (width, height.ceil() as u32)
 }
 
@@ -98,10 +96,15 @@ fn paint_into(
     p.push_scale_about(0.0, 0.0, factor);
     let (w, h) = (width / factor, height / factor);
     if let Some(which) = icon(card) {
-        let area = Rect::new(PAD, (h - ICON) * 0.5, ICON, ICON);
+        let area = Rect::new(
+            OSD_PAD_DP,
+            (h - OSD_ICON_DP) * 0.5,
+            OSD_ICON_DP,
+            OSD_ICON_DP,
+        );
         icon_fit(p, area, which, theme.paper);
     }
-    let left = PAD + ICON + GAP;
+    let left = OSD_PAD_DP + OSD_ICON_DP + OSD_GAP_DP;
     let row = line(theme);
     let top = (h - row) * 0.5;
     let (name, value) = words(card);
@@ -109,14 +112,16 @@ fn paint_into(
     let style = TextStyle::new(scale.title, scale.bold, theme.paper)
         .lines(1)
         .tabular();
-    let value_x = (w - PAD - VALUE_W).max(left);
+    let digits = value.chars().count().max(VALUE_CHARS) as f32;
+    let value_w = digits * scale.title * OSD_DIGIT_EM;
+    let value_x = (w - OSD_PAD_DP - value_w).max(left);
     p.text(
         value_x,
         top,
         &value,
-        style.width(VALUE_W).align(TextAlign::Right),
+        style.width(value_w).align(TextAlign::Right),
     );
-    let room = (value_x - GAP - left).max(0.0);
+    let room = (value_x - OSD_GAP_DP - left).max(0.0);
     match level(card) {
         None => {
             p.text(left, top, name, style.width(room));
@@ -127,7 +132,7 @@ fn paint_into(
             let rest = theme.paper.alpha(theme.slider.track_alpha);
             p.fill(track, track_h * 0.5, rest);
             let color = if level.muted {
-                theme.paper.alpha(MUTED_ALPHA)
+                theme.paper.alpha(OSD_MUTED_ALPHA)
             } else {
                 theme.accent
             };

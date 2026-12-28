@@ -8,10 +8,37 @@ use glass_bench::ui::theme::{Framed, corner};
 use glass_bench::{Color, Painter, Rect, Theme};
 
 const DESKTOP: &str = include_str!("../theme.toml");
+
+pub mod size {
+    pub const BAR_EDGE_DP: f32 = 1.0;
+    pub const BAR_ICON_DP: f32 = 12.0;
+    pub const WORKSPACE_DP: f32 = 21.0;
+    pub const DAY_DP: f32 = 30.0;
+    pub const DAY_ROW_DP: f32 = 21.0;
+    pub const MONTH_ROW_DP: f32 = 26.0;
+    pub const LABEL_DP: f32 = 66.0;
+    pub const VALUE_DP: f32 = 34.0;
+    pub const TITLEBAR_DP: f32 = 26.0;
+    pub const WINDOW_CLOSE_DP: f32 = 18.0;
+    pub const WINDOW_ICON_DP: f32 = 40.0;
+    pub const WINDOW_BUTTON_DP: f32 = 88.0;
+    pub const WINDOW_GAP_DP: f32 = 4.0;
+    pub const WINDOW_NOTE_DP: f32 = 30.0;
+    pub const WINDOW_SCRIM: f32 = 0.45;
+    pub const CARD_STRIPE_DP: f32 = 3.0;
+    pub const CARD_CLOSE_DP: f32 = 14.0;
+    pub const OSD_PAD_DP: f32 = 8.0;
+    pub const OSD_ICON_DP: f32 = 12.0;
+    pub const OSD_GAP_DP: f32 = 8.0;
+    pub const OSD_FRAME_DP: f32 = 4.0;
+    pub const OSD_MUTED_ALPHA: f32 = 0.35;
+    pub const OSD_DIGIT_EM: f32 = 0.8;
+}
 pub const HOVER_ALPHA: f32 = 0.08;
 pub const EDGE_GAP: i32 = 4;
 const HAIRLINE_DP: f32 = 1.0;
 const FOCUS_DP: f32 = 2.0;
+const TRACK_ALPHA: f32 = 0.22;
 
 const MICROPHONE: &str = "M12 2C14 2 15.5 3.500 15.5 5.5V11.500C15.5 13.500 14 15 12 15C10 15 8.5 13.500 8.5 11.500V5.5C8.5 3.500 10 2 12 2Z M5 11H7C7 14 9 16.500 12 16.500C15 16.500 17 14 17 11H19C19 14.800 16.500 17.800 13 18.400V20H16V22H8V20H11V18.400C7.500 17.800 5 14.800 5 11Z";
 const MICROPHONE_OFF: &str = " M3.400 4.800L4.800 3.400L20.600 19.200L19.200 20.600Z";
@@ -188,6 +215,7 @@ pub fn button_style() -> SurfaceStyle {
             Tone::Paper,
             FOCUS_DP,
         ))
+        .pointer_focus(rest)
         .pressed(control("control_hover", "control_edge"))
 }
 
@@ -209,7 +237,8 @@ pub fn menu_look(overrides: &str) -> Result<Look> {
         SurfaceStyle::new(Stack::new())
             .hover(picked)
             .active(picked)
-            .focus(ringed(Stack::new())),
+            .focus(ringed(Stack::new()))
+            .pointer_focus(Stack::new()),
     );
     Ok(look)
 }
@@ -222,7 +251,8 @@ pub fn pointer_look(overrides: &str) -> Result<Look> {
         SurfaceStyle::new(Stack::new())
             .hover(faint)
             .active(fill(Tone::Accent, 1.0))
-            .focus(ringed(Stack::new())),
+            .focus(ringed(Stack::new()))
+            .pointer_focus(Stack::new()),
     );
     Ok(look)
 }
@@ -247,6 +277,10 @@ pub fn look(overrides: &str) -> Result<Look> {
             .hover(picked)
             .active(picked)
             .focus(picked),
+    );
+    look.set(
+        Surface::Track,
+        SurfaceStyle::new(fill(Tone::Paper, TRACK_ALPHA)).active(fill(Tone::Accent, 1.0)),
     );
     look.set(
         Surface::Thumb,

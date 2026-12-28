@@ -182,8 +182,18 @@ impl Settings {
             bail!("notifications.width and notifications.max_shown must be at least 1");
         }
         let bar = &self.bar;
-        if [bar.height, bar.volume_step, bar.volume_max, bar.panel_width].contains(&0) {
-            bail!("bar.height, volume_step, volume_max and panel_width must be at least 1");
+        if [
+            bar.height,
+            bar.volume_step,
+            bar.volume_max,
+            bar.panel_width,
+            bar.menu_width,
+        ]
+        .contains(&0)
+        {
+            bail!(
+                "bar.height, volume_step, volume_max, panel_width and menu_width must be at least 1"
+            );
         }
         jiff::fmt::strtime::format(&self.bar.clock, &jiff::Zoned::now())
             .with_context(|| format!("bar.clock {:?}", self.bar.clock))?;
@@ -487,6 +497,7 @@ mod tests {
             ("osd.width", "0"),
             ("osd.timeout_ms", "0"),
             ("bar.height", "0"),
+            ("bar.menu_width", "0"),
             ("bar.clock", "%!"),
             ("notifications.width", "0"),
             ("notifications.max_shown", "0"),
