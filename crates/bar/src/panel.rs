@@ -238,6 +238,9 @@ fn network(state: &State, settings: &BarSettings) -> Vec<Line> {
     lines
 }
 
+const INDENT: &str = "    ";
+const KEEP_INDENT: &str = "\u{200b}";
+
 fn menu(state: &State, address: &str) -> Vec<Line> {
     let item = state
         .tray
@@ -258,8 +261,9 @@ fn menu(state: &State, address: &str) -> Vec<Line> {
                 id: e.id,
             })
         });
+        let keep = if e.depth > 0 { KEEP_INDENT } else { "" };
         lines.push(Line::Entry(Entry {
-            label: format!("{}{}", "    ".repeat(usize::from(e.depth)), e.label),
+            label: format!("{keep}{}{}", INDENT.repeat(usize::from(e.depth)), e.label),
             detail: String::new(),
             marked: e.checked,
             enabled: e.enabled,

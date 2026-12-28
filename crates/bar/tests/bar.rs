@@ -15,7 +15,7 @@ use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use glass_bench::check::{FindingKind, Screen, audit};
 use glass_bench::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::render::{Item, TextEngine};
+use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::config::BarSettings;
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
@@ -445,6 +445,7 @@ fn the_bar_wakes_once_a_second_only_when_seconds_are_shown() {
 }
 
 struct Panel {
+    hub: std::sync::Arc<Hub>,
     popup: Popup,
     meas: TextEngine,
     ran: Receiver<Command>,
@@ -459,13 +460,21 @@ fn panel(kind: Kind, scale: f32) -> Panel {
     let (send, ran) = channel();
     let shown = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0);
     let size = (settings.panel_width, height_of(&look, &shown));
-    let mut popup = Popup::new(look, kind, hub, Runner::to(send), settings, now().date());
+    let mut popup = Popup::new(
+        look,
+        kind,
+        hub.clone(),
+        Runner::to(send),
+        settings,
+        now().date(),
+    );
     popup.resized(
         (size.0 as f32 * scale).round() as u32,
         (size.1 as f32 * scale).round() as u32,
         f64::from(scale),
     );
     let mut panel = Panel {
+        hub,
         popup,
         meas: TextEngine::new(false),
         ran,
@@ -634,6 +643,38 @@ fn a_panel_shows_no_focus_ring_until_a_key_is_pressed() {
         });
     }
     assert!(ringed(&mut p) > opened);
+}
+
+#[test]
+fn a_submenu_entry_is_drawn_to_the_right_of_its_parent() {
+    let mut p = panel(Kind::Menu(":1.9".into()), 1.0);
+    let hub = p.hub.clone();
+    let mut tray = hub.snapshot().tray.ready().unwrap().clone();
+    let mut child = tray[0].menu[0].clone();
+    child.id = 99;
+    child.label = "Nested".into();
+    child.depth = 1;
+    tray[0].menu.insert(1, child);
+    hub.update(|s| s.tray = Reading::Ready(tray));
+    p.settle();
+    let (w, h) = (p.size.0 as f32, p.size.1 as f32);
+    let painter = p.popup.paint(w, h, false);
+    let ink_left = |want: &str, meas: &mut TextEngine| {
+        painter
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text(t) if t.text.ends_with(want) => {
+                    let whole = meas.measure_text(&t.text, &t.style).width;
+                    Some(t.x + whole - meas.measure_text(want, &t.style).width)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let parent = ink_left("Open", &mut p.meas);
+    let nested = ink_left("Nested", &mut p.meas);
+    assert!(nested >= parent + 8.0, "{nested} {parent}");
 }
 
 #[test]
