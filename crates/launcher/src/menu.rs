@@ -6,11 +6,12 @@ use glass_bench::core::nav::NavStack;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::widgets::{
-    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
+    Align, Id, Look, Measurer, MenuMark, Metrics, Query, Responses, Space, Tree, Ui,
 };
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
-use glass_shell::theme::{Panel, RULE_ALPHA, hairline};
+use glass_shell::popup::Content;
+use glass_shell::theme::{Edge, Panel};
 
 use crate::matching::{Searchable, rank};
 
@@ -46,6 +47,7 @@ pub type Accept = Box<dyn FnMut(&Choice) -> Result<(), String>>;
 
 #[derive(Clone, Debug)]
 pub struct Words {
+    pub heading: String,
     pub prompt: String,
     pub empty: String,
 }
@@ -83,13 +85,17 @@ fn row_id(item: usize) -> Id {
     Id::new("row").index(item as u32)
 }
 
-fn chrome(m: &Metrics) -> f32 {
-    m.space(Space::Sm) * 3.0 + m.field_h
+fn chrome(m: &Metrics, words: &Words) -> f32 {
+    let heading = match words.heading.is_empty() {
+        true => 0.0,
+        false => m.menu_row_h + m.space(Space::Xs),
+    };
+    m.space(Space::Xs) * 4.0 + m.field_h + heading
 }
 
-pub fn surface_size(look: &Look, width: u32, rows: u32) -> (u32, u32) {
+pub fn surface_size(look: &Look, width: u32, rows: u32, words: &Words) -> (u32, u32) {
     let m = Metrics::of(&look.theme);
-    let height = chrome(&m) + m.row_h * rows as f32;
+    let height = chrome(&m, words) + m.row_h * rows as f32;
     (width, height.ceil() as u32)
 }
 
@@ -116,14 +122,32 @@ impl Model {
     }
 
     fn screen(&self, t: &mut Tree, q: &Query, m: &Metrics, width: f32) {
-        t.col().pad(Space::Sm).gap(Space::Sm).align(Align::Stretch);
-        t.field(field(), &self.words.prompt).default_focus();
+        t.col()
+            .pad_xy(Space::None, Space::Xs)
+            .gap(Space::Xs)
+            .align(Align::Stretch);
+        t.row().pad_xy(Space::Sm, Space::None).h(m.field_h);
+        t.field(field(), &self.words.prompt)
+            .default_focus()
+            .flex(1.0)
+            .h(m.field_h);
+        t.end();
         if let Some(error) = &self.error {
-            t.label(error).role(Role::Hint).wrap_lines(2);
+            t.row().pad_xy(Space::Sm, Space::None);
+            t.label(error).wrap_lines(2).flex(1.0);
+            t.end();
+        }
+        if !self.words.heading.is_empty() {
+            t.menu_title(&self.words.heading);
         }
         if self.shown.is_empty() {
-            t.row().pad_xy(Space::Md, Space::Sm).h(m.row_h);
-            t.label(&self.words.empty).role(Role::Hint).dim();
+            t.row()
+                .pad_xy(Space::Sm, Space::None)
+                .gap(Space::Sm)
+                .h(m.row_h)
+                .align(Align::Center);
+            t.menu_column(MenuMark::None);
+            t.label(&self.words.empty).dim().flex(1.0).wrap_lines(1);
             t.end();
         } else {
             let count = self.shown.len();
@@ -134,15 +158,16 @@ impl Model {
                 let row = &self.rows[item];
                 t.list_row(row_id(item))
                     .h(m.row_h)
-                    .gap(Space::Md)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm)
                     .selected(at == self.selected);
+                t.menu_column(MenuMark::None);
                 if !row.lead.is_empty() {
-                    t.label(&row.lead).role(Role::Hint).dim().wrap_lines(1);
+                    t.label(&row.lead).dim().wrap_lines(1);
                 }
                 t.label(&row.title).flex(1.0).wrap_lines(1);
                 if !row.detail.is_empty() {
                     t.label(&row.detail)
-                        .role(Role::Hint)
                         .dim()
                         .wrap_lines(1)
                         .max_w(width * DETAIL_SHARE);
@@ -151,6 +176,8 @@ impl Model {
             }
             t.end();
         }
+        t.col().h(0.0);
+        t.end();
         t.end();
     }
 }
@@ -323,23 +350,34 @@ impl Menu {
     }
 
     pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
+        let mut p = Painter::new(width, height);
+        self.paint_into(&mut p, width, height, translucent);
+        p
+    }
+
+    fn paint_into(&mut self, p: &mut Painter, width: f32, height: f32, translucent: bool) {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
-        let hair = hairline(factor);
-        let mut p = Painter::new(width, height);
-        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
-        p.snapshot_backdrop();
-        self.ui.paint(&mut p);
-        let query = self.ui.responses.get(field()).rect;
-        let gap = Metrics::of(&theme).space(Space::Sm);
-        let under = ((query.bottom() + gap * 0.5) * factor).round();
-        p.fill(
-            Rect::new(0.0, under, width, hair),
-            0.0,
-            theme.paper.alpha(RULE_ALPHA),
+        let rect = Rect::new(0.0, 0.0, width, height);
+        let panel = Panel::fill(
+            p,
+            &theme,
+            factor,
+            translucent,
+            rect,
+            Edge::Hanging,
+            theme.ink,
         );
-        panel.edge(&mut p, &theme);
-        p
+        p.snapshot_backdrop();
+        self.ui.paint(p);
+        panel.edge(p, &theme);
+    }
+}
+
+impl Content for Menu {
+    fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32) {
+        self.step(r, dt);
+        self.paint_into(p, width, height, r.translucent());
     }
 }
 
@@ -347,7 +385,7 @@ impl WindowApp for Menu {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
         self.ui.scale = scale(width, height, scale_factor);
         let m = Metrics::of(&self.ui.look.theme);
-        let view = self.ui.scale.height_dp - chrome(&m);
+        let view = self.ui.scale.height_dp - chrome(&m, &self.model.words);
         let (page, anchor) = whole_row_anchor(self.anchor, m.row_h, view.max(m.row_h));
         self.page = page;
         self.ui.look.theme.spacing.scroll_anchor = anchor;

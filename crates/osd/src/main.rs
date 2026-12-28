@@ -8,10 +8,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
-use glass_bench::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options};
+use glass_bench::Theme;
+use glass_bench::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options, Warm};
+use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::logging::REVISION;
+use glass_shell::popup::{self, Place, Placed};
 use glass_shell::theme;
 use osd::backlight::{self, Plan};
 use osd::card::{Overlay, surface_size, words};
@@ -181,23 +184,31 @@ fn timeout(run: &Run) -> Duration {
     Duration::from_millis(u64::from(run.cx.settings.osd.timeout_ms))
 }
 
-fn layer(run: &Run) -> Result<LayerOptions> {
+fn place(run: &Run) -> Result<(Place, Theme)> {
     let theme = theme::theme(&run.cx.settings.theme_text()?)?;
-    let osd = &run.cx.settings.osd;
-    Ok(LayerOptions {
+    Ok((Place::Inset(theme::bleed(&theme)), theme))
+}
+
+fn layer(run: &Run) -> Result<LayerOptions> {
+    let (place, theme) = place(run)?;
+    let width = run.cx.settings.osd.width;
+    let gap = run.cx.settings.osd.margin;
+    let item = anchor::path().and_then(|p| anchor::read(&p));
+    Ok(place.layer(LayerOptions {
         layer: Layer::Overlay,
-        anchor: Anchor::BOTTOM,
-        size: surface_size(&theme, osd.width),
+        anchor: Anchor::TOP | Anchor::RIGHT,
+        size: surface_size(&theme, width),
         margins: Margins {
-            bottom: i32::try_from(osd.margin).unwrap_or(i32::MAX),
+            top: i32::try_from(gap).unwrap_or(i32::MAX),
+            right: anchor::right_margin(item, width, gap),
             ..Margins::default()
         },
         ..LayerOptions::default()
-    })
+    }))
 }
 
-fn surface(run: &Run, hub: &Arc<Hub>) -> Result<()> {
-    let theme = theme::theme(&run.cx.settings.theme_text()?)?;
+fn surface(run: &Run, hub: &Arc<Hub>, warm: &Warm) -> Result<()> {
+    let (place, theme) = place(run)?;
     let options = layer(run)?;
     let done = app::or_software(run.software, |software| {
         let made = Rc::new(Cell::new(false));
@@ -207,9 +218,9 @@ fn surface(run: &Run, hub: &Arc<Hub>) -> Result<()> {
             software,
             ..Options::default()
         };
-        let done = layer_run::run(options.clone(), how, move |_| {
+        let done = popup::surface(options.clone(), how, warm, move |_| {
             seen.set(true);
-            Overlay::new(hub.clone(), theme)
+            Placed::new(Overlay::new(hub.clone(), theme), place, &theme)
         });
         (done, made.get())
     });
@@ -230,9 +241,10 @@ fn daemon(run: &Run) -> Result<u8> {
             }
         })
         .context("start the card thread")?;
+    let warm = Warm::default();
     loop {
         hub.wait();
-        if let Err(e) = surface(run, &hub) {
+        if let Err(e) = surface(run, &hub, &warm) {
             log::error!("the overlay could not be shown: {e:#}");
             hub.dismiss();
         }
@@ -359,7 +371,7 @@ fn show(run: &Run, which: Which) -> Result<u8> {
     out(&line(&card))?;
     let hub = Arc::new(Hub::default());
     hub.post(card, timeout(run));
-    surface(run, &hub)?;
+    surface(run, &hub, &Warm::default())?;
     Ok(0)
 }
 

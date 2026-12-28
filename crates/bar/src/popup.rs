@@ -3,25 +3,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::nav::NavStack;
+use glass_bench::layer_run::Warm;
 use glass_bench::layer_run::{
     Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
 };
+use glass_bench::ui::icons::Icon;
 use glass_bench::widgets::{
-    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
+    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::{self, scale};
+use glass_shell::audio::Target as Sound;
 use glass_shell::config::BarSettings;
-use glass_shell::popup::{self, Closer};
-use glass_shell::theme::{Panel, marked_row};
+use glass_shell::popup::{self, Closer, Content, Place};
+use glass_shell::theme::{self, Edge, Panel};
 use jiff::civil::Date;
 
-use crate::command::{Command, Runner};
+use crate::command::{Command, Runner, spawn_program};
 use crate::panel::{Act, Kind, Line, lines};
-use crate::state::{Hub, State, Wake};
+use crate::state::{Hub, Shown, State, Wake};
 
-pub const GAP: i32 = 4;
 const DAYS: usize = 7;
+const DAY_ROW_DP: f32 = 21.0;
+const MONTH_ROW_DP: f32 = 26.0;
+const LABEL_DP: f32 = 66.0;
+const DAY_DP: f32 = 30.0;
+const VALUE_DP: f32 = 34.0;
+const NAMES: [&str; DAYS] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 fn scroller() -> Id {
     Id::new("panel")
@@ -47,114 +56,150 @@ pub fn today_id() -> Id {
     Id::new("today")
 }
 
-pub fn height_of(look: &Look, count: usize) -> u32 {
+pub fn height_of(look: &Look, shown: &[Line]) -> u32 {
     let m = Metrics::of(&look.theme);
-    let count = count.max(1) as f32;
-    (count * m.row_h + m.space(Space::Sm) * 2.0).ceil() as u32
+    let rows: f32 = shown
+        .iter()
+        .map(|line| match line {
+            Line::Rule => m.separator_h,
+            Line::Month(_) => MONTH_ROW_DP,
+            Line::Weekdays | Line::Week { .. } => DAY_ROW_DP,
+            _ => m.menu_row_h,
+        })
+        .sum();
+    (rows.max(m.menu_row_h) + m.space(Space::Xs) * 2.0).ceil() as u32
 }
 
-fn build(t: &mut Tree, m: &Metrics, shown: &[Line], width: f32) {
+fn day_cell(t: &mut Tree, id: Id, width: f32, text: &str, today: bool) {
+    t.list_row(id)
+        .w(width)
+        .h(DAY_ROW_DP)
+        .pad(Space::None)
+        .selected(today)
+        .passive();
+    t.spacer().flex(1.0);
+    t.label(text).wrap_lines(1);
+    t.spacer().flex(1.0);
+    t.end();
+}
+
+fn sound_icon(target: &Sound, muted: bool) -> Option<Icon> {
+    match target {
+        Sound::Source(_) => theme::microphone(muted),
+        _ if muted => Some(Icon::Muted),
+        _ => Some(Icon::Volume),
+    }
+}
+
+fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
     let cell = (width - m.space(Space::Sm) * 2.0) / DAYS as f32;
     t.col().align(Align::Stretch);
     t.scroll(scroller()).flex(1.0).align(Align::Stretch);
-    t.col().pad(Space::Sm).align(Align::Stretch);
+    t.col().pad_xy(Space::None, Space::Xs).align(Align::Stretch);
     for (at, line) in shown.iter().enumerate() {
         match line {
-            Line::Heading(text) => {
-                t.row()
-                    .h(m.row_h)
-                    .pad_xy(Space::Sm, Space::None)
-                    .align(Align::Center);
-                t.label(text).role(Role::Title).flex(1.0).wrap_lines(1);
-                t.end();
-            }
+            Line::Heading(text) => t.menu_title(text),
             Line::Note(text) => {
                 t.row()
-                    .h(m.row_h)
+                    .h(m.menu_row_h)
                     .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm)
                     .align(Align::Center);
-                t.label(text).role(Role::Hint).dim().flex(1.0).wrap_lines(1);
+                t.menu_column(MenuMark::None);
+                t.label(text).dim().flex(1.0).wrap_lines(1);
                 t.end();
             }
             Line::Entry(e) => {
-                let row = t
-                    .list_row(line_id(at))
-                    .h(m.row_h)
-                    .pad_xy(Space::Sm, Space::None)
-                    .gap(Space::Sm)
-                    .selected(e.marked)
+                let mark = match kind {
+                    Kind::Menu(_) if e.marked => MenuMark::Icon(Icon::Check),
+                    _ if e.marked => MenuMark::Radio(true),
+                    _ => MenuMark::None,
+                };
+                let mut row = MenuRow::new(&e.label)
+                    .mark(mark)
+                    .accel(&e.detail)
                     .disabled(!e.enabled);
-                if e.marked {
-                    row.effects(marked_row());
+                if e.submenu {
+                    row = row.submenu();
                 }
-                t.label(&e.label).role(Role::Hint).flex(1.0).wrap_lines(1);
-                if !e.detail.is_empty() {
-                    t.label(&e.detail).role(Role::Hint).dim().wrap_lines(1);
-                }
-                t.end();
+                t.menu_row(line_id(at), row);
             }
             Line::Level {
+                label,
+                target,
                 percent,
                 max,
                 muted,
-                ..
             } => {
                 t.row()
-                    .h(m.row_h)
+                    .h(m.menu_row_h)
                     .pad_xy(Space::Sm, Space::None)
                     .gap(Space::Sm)
                     .align(Align::Center);
+                t.list_row(mute_id(at))
+                    .w(m.menu_column_w)
+                    .h(m.menu_row_h)
+                    .pad(Space::None)
+                    .gap(Space::None);
+                match sound_icon(target, *muted) {
+                    Some(icon) => t.menu_column(MenuMark::Icon(icon)),
+                    None => t.menu_column(MenuMark::None),
+                }
+                t.end();
+                t.label(label).w(LABEL_DP).wrap_lines(1);
                 t.slider(line_id(at), *percent as f32, 0.0, *max as f32, 1.0)
                     .flex(1.0);
                 t.label(&format!("{percent}%"))
-                    .role(Role::Hint)
-                    .min_w(m.row_h * 1.2)
+                    .dim()
+                    .w(VALUE_DP)
                     .wrap_lines(1);
-                t.button(mute_id(at), if *muted { "Unmute" } else { "Mute" });
                 t.end();
             }
             Line::Month(name) => {
-                t.row().h(m.row_h).gap(Space::Sm).align(Align::Center);
-                t.button(previous_id(), "<");
-                t.list_row(today_id())
-                    .h(m.row_h)
-                    .flex(1.0)
-                    .pad_xy(Space::Sm, Space::None);
+                t.row()
+                    .h(MONTH_ROW_DP)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm)
+                    .align(Align::Center);
+                t.button(previous_id(), "\u{2039}")
+                    .effects(theme::button_style());
                 t.spacer().flex(1.0);
                 t.label(name).role(Role::Title).wrap_lines(1);
                 t.spacer().flex(1.0);
-                t.end();
-                t.button(next_id(), ">");
+                t.button(next_id(), "\u{203a}")
+                    .effects(theme::button_style());
                 t.end();
             }
-            Line::Week { days, today } => {
-                t.row().h(m.row_h).align(Align::Center);
-                for (day, text) in days.iter().enumerate() {
-                    let mark = *today == Some(day);
-                    let cell_row = t
-                        .list_row(line_id(at).index(day as u32))
-                        .w(cell)
-                        .h(m.row_h)
-                        .pad(Space::None)
-                        .selected(mark)
-                        .disabled(!mark);
-                    if mark {
-                        cell_row.effects(marked_row());
-                    }
+            Line::Weekdays => {
+                t.row()
+                    .h(DAY_ROW_DP)
+                    .pad_xy(Space::Sm, Space::None)
+                    .align(Align::Center);
+                for name in NAMES {
+                    t.row().w(cell).align(Align::Center);
                     t.spacer().flex(1.0);
-                    t.label(text).role(Role::Hint).wrap_lines(1);
+                    t.label(name).role(Role::Caption).dim().wrap_lines(1);
                     t.spacer().flex(1.0);
                     t.end();
                 }
                 t.end();
             }
-            Line::Rule => {
+            Line::Week { days, today } => {
                 t.row()
-                    .h(m.row_h)
+                    .h(DAY_ROW_DP)
                     .pad_xy(Space::Sm, Space::None)
                     .align(Align::Center);
-                t.progress(0.0).flex(1.0).h(1.0);
+                for (day, text) in days.iter().enumerate() {
+                    let id = line_id(at).index(day as u32);
+                    day_cell(t, id, cell, text, *today == Some(day));
+                }
                 t.end();
+            }
+            Line::Today(text) => {
+                t.menu_row(today_id(), MenuRow::new(text).accel("Today"));
+            }
+            Line::Rule => {
+                t.separator().h(m.separator_h);
             }
         }
     }
@@ -262,8 +307,8 @@ impl Popup {
         }
         let m = Metrics::of(&self.ui.look.theme);
         let width = self.ui.scale.width_dp;
-        let shown = &self.shown;
-        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, &m, shown, width);
+        let (kind, shown) = (&self.kind, &self.shown);
+        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, &m, kind, shown, width);
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut tree);
         let mut acts = Vec::new();
         let answers = &self.ui.responses;
@@ -288,16 +333,13 @@ impl Popup {
                     }
                 }
                 Line::Month(_) => {
-                    for (id, act) in [
-                        (previous_id(), Act::Month(-1)),
-                        (next_id(), Act::Month(1)),
-                        (today_id(), Act::Today),
-                    ] {
+                    for (id, act) in [(previous_id(), Act::Month(-1)), (next_id(), Act::Month(1))] {
                         if answers.get(id).clicked {
                             acts.push(act);
                         }
                     }
                 }
+                Line::Today(_) if answers.get(today_id()).clicked => acts.push(Act::Today),
                 _ => {}
             }
         }
@@ -307,14 +349,34 @@ impl Popup {
     }
 
     pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
-        let theme = self.ui.look.theme;
         let mut p = Painter::new(width, height);
-        let factor = self.ui.scale.factor;
-        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
-        p.snapshot_backdrop();
-        self.ui.paint(&mut p);
-        panel.edge(&mut p, &theme);
+        self.paint_into(&mut p, width, height, translucent);
         p
+    }
+
+    fn paint_into(&mut self, p: &mut Painter, width: f32, height: f32, translucent: bool) {
+        let theme = self.ui.look.theme;
+        let factor = self.ui.scale.factor;
+        let rect = Rect::new(0.0, 0.0, width, height);
+        let panel = Panel::fill(
+            p,
+            &theme,
+            factor,
+            translucent,
+            rect,
+            Edge::Hanging,
+            theme.ink,
+        );
+        p.snapshot_backdrop();
+        self.ui.paint(p);
+        panel.edge(p, &theme);
+    }
+}
+
+impl Content for Popup {
+    fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32) {
+        self.step(r, dt);
+        self.paint_into(p, width, height, r.translucent());
     }
 }
 
@@ -383,7 +445,9 @@ pub struct Popups {
     pub runner: Runner,
     pub settings: BarSettings,
     pub software: bool,
+    pub warm: Warm,
     open: Option<Open>,
+    serial: u64,
 }
 
 impl Popups {
@@ -393,6 +457,7 @@ impl Popups {
         runner: Runner,
         settings: BarSettings,
         software: bool,
+        warm: Warm,
     ) -> Popups {
         Popups {
             look,
@@ -400,7 +465,9 @@ impl Popups {
             runner,
             settings,
             software,
+            warm,
             open: None,
+            serial: 0,
         }
     }
 
@@ -408,6 +475,7 @@ impl Popups {
         let open = self.open.take().filter(|o| !o.done.load(Ordering::Acquire));
         if let Some(open) = &open {
             open.closer.ask();
+            self.hub.update(|s| s.open = None);
         }
         let Some(request) = request else { return };
         if open.is_some_and(|o| o.kind == request.kind && o.output == request.output) {
@@ -418,26 +486,82 @@ impl Popups {
                 address: address.clone(),
             });
         }
-        self.open = Some(self.spawn(request));
+        self.serial += 1;
+        let shown = Shown {
+            kind: request.kind.clone(),
+            output: request.output.clone(),
+            serial: self.serial,
+        };
+        self.hub.update(|s| s.open = Some(shown.clone()));
+        self.open = Some(match request.kind {
+            Kind::Apps => self.apps(request, shown),
+            _ => self.spawn(request, shown),
+        });
     }
 
-    fn spawn(&self, request: Request) -> Open {
+    fn apps(&self, request: Request, shown: Shown) -> Open {
+        let open = Open {
+            kind: request.kind.clone(),
+            output: request.output.clone(),
+            closer: Closer::default(),
+            done: Arc::default(),
+        };
+        let (closer, done) = (open.closer.clone(), open.done.clone());
+        let (argv, hub) = (self.settings.launcher.clone(), self.hub.clone());
+        std::thread::spawn(move || {
+            match spawn_program(&argv) {
+                Ok(mut child) => {
+                    log::info!("started bar.launcher, pid {}", child.id());
+                    loop {
+                        match child.try_wait() {
+                            Ok(None) if !closer.asked() => std::thread::sleep(POLL),
+                            Ok(None) => {
+                                if let Err(e) = child.kill().and_then(|_| child.wait().map(drop)) {
+                                    log::warn!("stop bar.launcher: {e}");
+                                }
+                                break;
+                            }
+                            Ok(Some(status)) => {
+                                log::info!("bar.launcher ended, {status}");
+                                break;
+                            }
+                            Err(e) => {
+                                log::error!("wait for bar.launcher: {e}");
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(e) => log::error!("bar.launcher: {e:#}"),
+            }
+            done.store(true, Ordering::Release);
+            closed(&hub, &shown);
+        });
+        open
+    }
+
+    fn spawn(&self, request: Request, shown: Shown) -> Open {
         let today = jiff::Zoned::now().date();
-        let count = lines(
+        let content = lines(
             &request.kind,
             &self.hub.snapshot(),
             &self.settings,
             today,
             0,
-        )
-        .len();
-        let width = self.settings.panel_width;
+        );
+        let width = match request.kind {
+            Kind::Calendar => {
+                let m = Metrics::of(&self.look.theme);
+                (DAY_DP * DAYS as f32 + m.space(Space::Sm) * 2.0).ceil() as u32 + 2
+            }
+            Kind::Menu(_) => self.settings.menu_width,
+            _ => self.settings.panel_width,
+        };
         let layer = LayerOptions {
             layer: Layer::Overlay,
             anchor: Anchor::TOP | Anchor::LEFT,
-            size: (width, height_of(&self.look, count)),
+            size: (width, height_of(&self.look, &content)),
             margins: Margins {
-                top: GAP,
                 left: placement(request.center, width, request.bar_width),
                 ..Margins::default()
             },
@@ -454,6 +578,8 @@ impl Popups {
         let (closer, done) = (open.closer.clone(), open.done.clone());
         let (look, hub, runner) = (self.look, self.hub.clone(), self.runner.clone());
         let (settings, software) = (self.settings.clone(), self.software);
+        let warm = self.warm.clone();
+        let place = Place::Inset(theme::hanging_bleed(&self.look.theme));
         let kind = request.kind;
         log::info!("open the {kind:?} panel on {}", request.output);
         std::thread::spawn(move || {
@@ -467,27 +593,43 @@ impl Popups {
                     software,
                     ..Options::default()
                 };
-                let run = popup::run(layer.clone(), options, closer.clone(), move |_| {
-                    seen.store(true, Ordering::Release);
-                    Popup::new(
-                        look,
-                        kind.clone(),
-                        hub.clone(),
-                        runner.clone(),
-                        settings.clone(),
-                        today,
-                    )
-                });
+                let run = popup::run(
+                    layer.clone(),
+                    options,
+                    (place, look.theme),
+                    &warm,
+                    closer.clone(),
+                    move |_| {
+                        seen.store(true, Ordering::Release);
+                        Popup::new(
+                            look,
+                            kind.clone(),
+                            hub.clone(),
+                            runner.clone(),
+                            settings.clone(),
+                            today,
+                        )
+                    },
+                );
                 (run, made.load(Ordering::Acquire))
             });
             if let Err(e) = run {
                 log::error!("panel: {e:#}");
             }
             done.store(true, Ordering::Release);
+            closed(&hub, &shown);
             log::info!("panel closed");
         });
         open
     }
+}
+
+fn closed(hub: &Hub, shown: &Shown) {
+    hub.update(|s| {
+        if s.open.as_ref() == Some(shown) {
+            s.open = None;
+        }
+    });
 }
 
 #[cfg(test)]

@@ -13,7 +13,6 @@ fn text_on_screen_never_reaches_the_log_even_at_trace() {
     let log = Log::start(dir.path(), "canary").unwrap();
     log.set_level("trace").unwrap();
     let look = glass_shell::theme::look("").unwrap();
-    let (width, height) = surface_size(&look, 560, 4);
     let rows: Rc<[Row]> = ["canary-lead\tcanary-title"]
         .iter()
         .map(|line| Row {
@@ -24,9 +23,11 @@ fn text_on_screen_never_reaches_the_log_even_at_trace() {
         })
         .collect();
     let words = Words {
+        heading: String::new(),
         prompt: "canary-prompt".into(),
         empty: "canary-empty".into(),
     };
+    let (width, height) = surface_size(&look, 560, 4, &words);
     let mut menu = Menu::new(look, rows, words, Box::new(|_| Err("canary-error".into())));
     menu.resized(width, height, 1.0);
     let mut engine = TextEngine::new(false);

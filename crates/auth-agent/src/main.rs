@@ -5,15 +5,17 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use auth_agent::agent::{self, Job};
-use auth_agent::flow::{Flow, Note, Outcome, Secret, Start};
+use auth_agent::flow::{Flow, Note, Outcome, Request, Secret, Start, User};
 use auth_agent::helper;
 use auth_agent::prompt::{Prompt, surface_size};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
+use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, config, or_software, out, out_json};
 use glass_shell::logging::REVISION;
-use glass_shell::popup::{self, Closer};
-use glass_shell::theme::{self, EDGE_GAP};
+use glass_shell::popup::{self, Closer, Place};
+use glass_shell::theme;
+
+const SCRIM: f32 = 0.45;
 
 const PAM_SERVICES: [&str; 2] = ["/etc/pam.d/polkit-1", "/usr/lib/pam.d/polkit-1"];
 
@@ -89,12 +91,6 @@ fn layer(size: (u32, u32)) -> LayerOptions {
     LayerOptions {
         layer: Layer::Overlay,
         size,
-        margins: Margins {
-            top: EDGE_GAP,
-            right: EDGE_GAP,
-            bottom: EDGE_GAP,
-            left: EDGE_GAP,
-        },
         keyboard: KeyboardInteractivity::Exclusive,
         ..LayerOptions::default()
     }
@@ -147,8 +143,21 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     }
     if surface {
         let look = theme::look(&cx.settings.theme_text()?)?;
+        let sample = Request {
+            action: "org.freedesktop.policykit.exec".into(),
+            message: "Authentication is needed".into(),
+            command: Some("/usr/bin/true".into()),
+            cookie: Secret::new(String::new()),
+            users: vec![User {
+                uid: 0,
+                name: "root".into(),
+            }],
+            preferred: 0,
+        };
+        let size = surface_size(&look, cx.settings.auth.width, &sample);
+        let place = Place::Centred { size, scrim: SCRIM };
         let report = layer_run::probe(
-            layer(surface_size(&look, cx.settings.auth.width, 1, true)),
+            place.layer(layer(size)),
             Options {
                 software,
                 ..Options::default()
@@ -168,12 +177,9 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
 
 fn show(cx: &Session, job: &Job, start: &Start, software: bool) -> Result<Outcome> {
     let look = theme::look(&cx.settings.theme_text()?)?;
-    let size = surface_size(
-        &look,
-        cx.settings.auth.width,
-        job.request.users.len(),
-        job.request.command.is_some(),
-    );
+    let size = surface_size(&look, cx.settings.auth.width, &job.request);
+    let place = Place::Centred { size, scrim: SCRIM };
+    let warm = Warm::default();
     let finished = or_software(software, |software| {
         let (request, start, inbox) = (job.request.clone(), start.clone(), job.inbox.clone());
         let made = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -183,17 +189,24 @@ fn show(cx: &Session, job: &Job, start: &Start, software: bool) -> Result<Outcom
             software,
             ..Options::default()
         };
-        let done = popup::run(layer(size), options, Closer::default(), move |_| {
-            seen.set(true);
-            let flow = Flow::new(request.clone(), start.clone(), inbox.clone());
-            Prompt::new(look, flow)
-        });
+        let done = popup::run(
+            layer(size),
+            options,
+            (place, look.theme),
+            &warm,
+            Closer::default(),
+            move |_| {
+                seen.set(true);
+                let flow = Flow::new(request.clone(), start.clone(), inbox.clone());
+                Prompt::new(look, flow)
+            },
+        );
         (done, made.get())
     })?;
     Ok(finished
         .apps
         .iter()
-        .find_map(|p| p.app.flow_state().outcome())
+        .find_map(|p| p.app().flow_state().outcome())
         .unwrap_or(Outcome::Dismissed))
 }
 

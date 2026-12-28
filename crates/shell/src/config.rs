@@ -45,6 +45,8 @@ pub struct BarSettings {
     pub network_editor: Vec<String>,
     pub mixer: Vec<String>,
     pub panel_width: u32,
+    pub menu_width: u32,
+    pub launcher: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,13 +102,15 @@ impl Default for Settings {
                 level: "info".into(),
             },
             launcher: LauncherSettings {
-                width: 560,
+                width: 320,
                 rows: 8,
                 terminal: Vec::new(),
             },
             bar: BarSettings {
-                height: 34,
-                clock: "%a %-d %b  %H:%M:%S".into(),
+                height: 24,
+                clock: "%a %-d %b  %H:%M".into(),
+                launcher: vec!["launcher".into()],
+                menu_width: 208,
                 volume_step: 2,
                 volume_max: 150,
                 network_editor: vec!["nm-connection-editor".into()],
@@ -114,13 +118,13 @@ impl Default for Settings {
                 panel_width: 340,
             },
             osd: OsdSettings {
-                width: 320,
-                margin: 64,
+                width: 200,
+                margin: 4,
                 timeout_ms: 1500,
                 backlight: String::new(),
             },
             notifications: NotificationSettings {
-                width: 380,
+                width: 300,
                 max_shown: 5,
                 history: 100,
                 timeout_low: 5,

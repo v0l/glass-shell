@@ -33,6 +33,7 @@ const NAMES: [&str; 12] = [
 
 fn words() -> Words {
     Words {
+        heading: "Applications".into(),
         prompt: "Search apps".into(),
         empty: "No apps match".into(),
     }
@@ -40,7 +41,7 @@ fn words() -> Words {
 
 fn rig(names: &[&str], rows: u32, width: u32, scale: f32, fail: Option<&'static str>) -> Rig {
     let look = glass_shell::theme::look("").unwrap();
-    let (w, h) = surface_size(&look, width, rows);
+    let (w, h) = surface_size(&look, width, rows, &words());
     let items: Rc<[Row]> = names
         .iter()
         .map(|n| Row {
@@ -148,17 +149,25 @@ fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
 #[test]
 fn the_menu_closes_on_a_click_outside() {
     use glass_bench::core::input::{Button, Event, Point};
+    use glass_shell::popup::{Place, Placed};
     let r = rig(&["one"], 4, 400, 1.0, None);
     let (w, h) = r.px;
-    let mut wrapped = glass_shell::popup::Dismissable::new(r.menu, Default::default());
-    wrapped.resized(w as u32, h as u32, 1.0);
-    wrapped.input(Event::PointerMoved(Point { x: w + 40.0, y: h }));
+    let theme = glass_shell::theme::theme("").unwrap();
+    let bleed = glass_shell::theme::hanging_bleed(&theme);
+    let placed = Placed::new(r.menu, Place::Inset(bleed), &theme);
+    let mut wrapped = glass_shell::popup::Dismissable::new(placed, Default::default());
+    let (left, right) = (bleed.left as u32, bleed.right as u32);
+    wrapped.resized(w as u32 + left + right, h as u32 + bleed.bottom as u32, 1.0);
+    wrapped.input(Event::PointerMoved(Point {
+        x: left as f32 + w + 2.0,
+        y: h - 2.0,
+    }));
     wrapped.input(Event::PointerButton {
         button: Button::Left,
         down: true,
     });
     let mut r = Rig {
-        menu: wrapped.app,
+        menu: wrapped.placed.app,
         ..r
     };
     r.settle();
@@ -294,7 +303,7 @@ fn the_menu_is_rounded_only_on_a_translucent_surface() {
         for translucent in [false, true] {
             let mut r = rig(&NAMES, 8, 560, scale, None);
             let radii = surface_radii(&r.menu.paint(r.px.0, r.px.1, translucent));
-            assert!(radii.len() >= 2, "{radii:?}");
+            assert!(!radii.is_empty(), "{radii:?}");
             assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
         }
     }

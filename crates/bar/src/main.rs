@@ -13,10 +13,12 @@ use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, clock_text};
 use bar::{CLIENT, desktop, icons, net, power, tray};
 use clap::{Parser, Subcommand, ValueEnum};
-use glass_bench::layer_run::{self, Anchor, LayerOptions, Options, Target, Zone};
+use glass_bench::layer_run::{self, Anchor, LayerOptions, Options, Target, Warm, Zone};
+use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::logging::REVISION;
+use glass_shell::popup;
 use glass_shell::theme;
 use tokio::runtime::Runtime;
 
@@ -143,6 +145,7 @@ fn read_all(runtime: &Runtime) -> State {
         network: Reading::of(network),
         audio: Reading::of(audio::read(CLIENT)),
         battery: Reading::of(runtime.block_on(power::read())),
+        open: None,
     }
 }
 
@@ -345,6 +348,8 @@ fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<
             Line::Heading(t) => format!("heading\t{t}"),
             Line::Note(t) => format!("note\t{t}"),
             Line::Month(t) => format!("month\t{t}"),
+            Line::Weekdays => "weekdays".into(),
+            Line::Today(t) => format!("today\t{t}"),
             Line::Rule => "rule".into(),
             Line::Week { days, today } => format!(
                 "week\t{}{}",
@@ -411,6 +416,7 @@ fn announce(hub: &Arc<Hub>) {
 fn show(cx: &Session, software: bool) -> Result<u8> {
     let settings = cx.settings.bar.clone();
     let look = theme::pointer_look(&cx.settings.theme_text()?)?;
+    let menus = theme::menu_look(&cx.settings.theme_text()?)?;
     let runtime = runtime()?;
     let hub = Hub::new(State::default());
     announce(&hub);
@@ -431,15 +437,18 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     let net_hub = hub.clone();
     std::thread::spawn(move || net::watch(net_hub));
     let runner = Runner::start(settings.clone(), runtime.handle().clone(), tray);
+    let warm = Warm::default();
+    let anchor = anchor::path();
     app::or_software(software, |software| {
         let made = Rc::new(std::cell::Cell::new(false));
         let seen = made.clone();
         let popups = Rc::new(RefCell::new(Popups::new(
-            look,
+            menus,
             hub.clone(),
             runner.clone(),
             settings.clone(),
             software,
+            warm.clone(),
         )));
         let (hub, runner, settings) = (hub.clone(), runner.clone(), settings.clone());
         let options = Options {
@@ -447,17 +456,20 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
             software,
             ..Options::default()
         };
-        let done = layer_run::run(layer(settings.height), options, move |output| {
+        let anchor = anchor.clone();
+        let done = popup::surface(layer(settings.height), options, &warm, move |output| {
             seen.set(true);
             let popups = popups.clone();
-            Strip::new(
+            let mut strip = Strip::new(
                 look,
                 output.map(|o| o.name.clone()).unwrap_or_default(),
                 hub.clone(),
                 runner.clone(),
                 settings.clone(),
                 Box::new(move |request| popups.borrow_mut().toggle(request)),
-            )
+            );
+            strip.anchor_at(anchor.clone());
+            strip
         });
         (done, made.get())
     })?;

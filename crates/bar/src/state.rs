@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::desktop::Desktop;
 use crate::net::Network;
+use crate::panel::Kind;
 use crate::power::Battery;
 use crate::tray::TrayItem;
 
@@ -41,6 +42,15 @@ pub struct State {
     pub network: Reading<Network>,
     pub audio: Reading<Audio>,
     pub battery: Reading<Option<Battery>>,
+    #[serde(skip)]
+    pub open: Option<Shown>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub kind: Kind,
+    pub output: String,
+    pub serial: u64,
 }
 
 fn told<T>(reading: &Reading<T>, ready: impl FnOnce(&T) -> String) -> Option<String> {

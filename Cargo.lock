@@ -1288,17 +1288,18 @@ dependencies = [
 [[package]]
 name = "glass_bench"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
 dependencies = [
  "anyhow",
  "glass_bench_check",
- "glass_bench_core",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "glass_bench_render",
  "glass_bench_ui",
  "glass_bench_widgets",
  "jni 0.22.5",
  "log",
- "smithay-client-toolkit",
+ "smithay-client-toolkit 0.21.1",
+ "smithay-clipboard",
  "wgpu",
  "xkbcommon",
 ]
@@ -1306,11 +1307,22 @@ dependencies = [
 [[package]]
 name = "glass_bench_check"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
 dependencies = [
- "glass_bench_core",
- "glass_bench_paint",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
+ "glass_bench_paint 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "glass_bench_ui",
+]
+
+[[package]]
+name = "glass_bench_core"
+version = "0.1.0"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
+dependencies = [
+ "libm",
+ "serde",
+ "taffy",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -1326,7 +1338,16 @@ dependencies = [
 [[package]]
 name = "glass_bench_fonts"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
+
+[[package]]
+name = "glass_bench_paint"
+version = "0.1.0"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
+dependencies = [
+ "bytemuck",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
+]
 
 [[package]]
 name = "glass_bench_paint"
@@ -1334,19 +1355,19 @@ version = "0.1.0"
 source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
 dependencies = [
  "bytemuck",
- "glass_bench_core",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=7357d79)",
 ]
 
 [[package]]
 name = "glass_bench_render"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
 dependencies = [
  "anyhow",
  "bytemuck",
- "glass_bench_core",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "glass_bench_fonts",
- "glass_bench_paint",
+ "glass_bench_paint 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "glyphon",
  "log",
  "pollster",
@@ -1360,7 +1381,7 @@ name = "glass_bench_svg"
 version = "0.1.0"
 source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
 dependencies = [
- "glass_bench_paint",
+ "glass_bench_paint 0.1.0 (git+https://github.com/v0l/glass_bench?rev=7357d79)",
  "log",
  "resvg",
 ]
@@ -1368,10 +1389,10 @@ dependencies = [
 [[package]]
 name = "glass_bench_ui"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
 dependencies = [
- "glass_bench_core",
- "glass_bench_paint",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
+ "glass_bench_paint 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "qrcode",
  "spin",
  "toml 0.9.12+spec-1.1.0",
@@ -1380,10 +1401,10 @@ dependencies = [
 [[package]]
 name = "glass_bench_widgets"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=7357d79#7357d794218512b4c7cb74661634d76085f3050d"
+source = "git+https://github.com/v0l/glass_bench?rev=65acc8e#65acc8eae5dab735a909ebff2900ef8153f355a6"
 dependencies = [
- "glass_bench_core",
- "glass_bench_paint",
+ "glass_bench_core 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
+ "glass_bench_paint 0.1.0 (git+https://github.com/v0l/glass_bench?rev=65acc8e)",
  "glass_bench_ui",
 ]
 
@@ -3130,6 +3151,33 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "smithay-client-toolkit"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
+dependencies = [
+ "bitflags 2.13.2",
+ "calloop",
+ "calloop-wayland-source",
+ "cursor-icon",
+ "libc",
+ "log",
+ "memmap2",
+ "rustix",
+ "thiserror 2.0.24",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-csd-frame",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-experimental 20250721.0.1",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
+ "xkeysym",
+]
+
+[[package]]
+name = "smithay-client-toolkit"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "74dc9ee14b0fdcb535f9556141bacac070c994a977d2240ee455d7438a617f00"
@@ -3148,12 +3196,23 @@ dependencies = [
  "wayland-csd-frame",
  "wayland-cursor",
  "wayland-protocols",
- "wayland-protocols-experimental",
+ "wayland-protocols-experimental 20251230.0.3",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-scanner",
  "xkbcommon",
  "xkeysym",
+]
+
+[[package]]
+name = "smithay-clipboard"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226"
+dependencies = [
+ "libc",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-backend",
 ]
 
 [[package]]
@@ -3879,6 +3938,19 @@ dependencies = [
 
 [[package]]
 name = "wayland-protocols-experimental"
+version = "20250721.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-experimental"
 version = "20251230.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91c6c3e7178e553d093d46999032bc79aafea9dedd71dd702c8ace7bbc25cf13"
@@ -3935,6 +4007,7 @@ checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
 dependencies = [
  "dlib",
  "log",
+ "once_cell",
  "pkg-config",
 ]
 

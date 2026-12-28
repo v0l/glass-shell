@@ -1,3 +1,4 @@
+pub mod anchor;
 pub mod app;
 pub mod audio;
 pub mod config;

@@ -8,18 +8,18 @@ use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{FontSet, TextEngine};
 use glass_bench::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
 use glass_bench::ui::look::Surface;
-use glass_bench::widgets::{
-    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
-};
+use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
-use glass_shell::theme::{HOVER_ALPHA, Panel, RULE_ALPHA, hairline};
+use glass_shell::popup::Content;
+use glass_shell::theme::{self, Edge, HOVER_ALPHA, Panel};
 
 use crate::center::{DEFAULT_ACTION, Entry, Reason, Urgency};
 use crate::hub::{Hub, Wake};
 
 const STRIPE_DP: f32 = 3.0;
 const BODY_LINES: usize = 6;
+const CLOSE_DP: f32 = 14.0;
 
 pub fn card_id(id: u32) -> Id {
     Id::new("card").index(id)
@@ -37,6 +37,16 @@ fn more_id() -> Id {
     Id::new("more")
 }
 
+pub fn age(received: i64, now: i64) -> String {
+    let seconds = now.saturating_sub(received).max(0);
+    match seconds {
+        0..60 => "now".into(),
+        60..3600 => format!("{} min", seconds / 60),
+        3600..86400 => format!("{} h", seconds / 3600),
+        _ => format!("{} d", seconds / 86400),
+    }
+}
+
 fn card_style() -> SurfaceStyle {
     let fill = Stack::new().with(Fx::Fill {
         tone: Tone::Paper,
@@ -47,20 +57,8 @@ fn card_style() -> SurfaceStyle {
         .focus(Stack::new())
 }
 
-fn action_style() -> SurfaceStyle {
-    let fill = |a| {
-        Stack::new().with(Fx::Fill {
-            tone: Tone::Paper,
-            a,
-        })
-    };
-    SurfaceStyle::new(fill(HOVER_ALPHA))
-        .hover(fill(HOVER_ALPHA * 2.0))
-        .focus(fill(HOVER_ALPHA))
-}
-
-fn build(t: &mut Tree, m: &Metrics, shown: &[Entry], more: usize) {
-    t.col().align(Align::Stretch);
+fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
+    t.col().gap(Space::Xs).align(Align::Stretch);
     for entry in shown {
         let note = &entry.note;
         t.col()
@@ -68,33 +66,34 @@ fn build(t: &mut Tree, m: &Metrics, shown: &[Entry], more: usize) {
             .focusable()
             .surface(Surface::Row)
             .effects(card_style())
-            .pad(Space::Md)
-            .gap(Space::Xs)
+            .pad_xy(Space::Sm, Space::Xs)
+            .gap(Space::None)
             .align(Align::Stretch);
         t.row().gap(Space::Sm).align(Align::Center);
-        t.label(&note.app)
-            .role(Role::Caption)
-            .dim()
-            .flex(1.0)
-            .wrap_lines(1);
-        let side = m.space(Space::Lg);
-        t.button(close_id(entry.id), "×").w(side).h(side);
+        let when = age(entry.received, now);
+        let (title, source) = match note.summary.is_empty() {
+            true => (&note.app, when),
+            false if note.app.is_empty() => (&note.summary, when),
+            false => (&note.summary, format!("{}, {when}", note.app)),
+        };
+        t.label(title).role(Role::Title).flex(1.0).wrap_lines(2);
+        t.label(&source).role(Role::Caption).dim().wrap_lines(1);
+        t.button(close_id(entry.id), "\u{d7}")
+            .w(CLOSE_DP)
+            .h(CLOSE_DP);
         t.end();
-        if !note.summary.is_empty() {
-            t.label(&note.summary).role(Role::Title).wrap_lines(2);
-        }
         if !note.body.is_empty() {
-            let body = t.label(&note.body).role(Role::Hint).wrap_lines(BODY_LINES);
+            let body = t.label(&note.body).wrap_lines(BODY_LINES);
             if note.urgency == Urgency::Low {
                 body.dim();
             }
         }
         if note.actions.iter().any(|a| a.key != DEFAULT_ACTION) {
-            t.wrap().gap(Space::Sm);
+            t.wrap().pad_xy(Space::None, Space::Xs).gap(Space::Sm);
             for (at, action) in note.actions.iter().enumerate() {
                 if action.key != DEFAULT_ACTION {
                     t.button(action_id(entry.id, at), &action.label)
-                        .effects(action_style());
+                        .effects(theme::button_style());
                 }
             }
             t.end();
@@ -102,13 +101,17 @@ fn build(t: &mut Tree, m: &Metrics, shown: &[Entry], more: usize) {
         t.end();
     }
     if more > 0 {
-        t.row().id(more_id()).pad_xy(Space::Md, Space::Sm);
+        t.row().id(more_id()).pad_xy(Space::Sm, Space::Xs);
         t.label(&format!("{more} more waiting"))
             .role(Role::Caption)
             .dim();
         t.end();
     }
     t.end();
+}
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_second()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,8 +141,8 @@ impl Sizer {
         let room = f32::from(u16::MAX);
         let mut ui = Ui::new(self.look, Scale::fit(1.0, 1.0, 1.0, 1.0));
         ui.scale = scale(self.width, u32::from(u16::MAX), 1.0);
-        let m = Metrics::of(&self.look.theme);
-        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, &m, shown, more);
+        let at = now();
+        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at);
         let meas: &mut dyn Measurer = &mut self.engine;
         ui.frame(&mut NavStack::new(0u32), &[], 0.0, meas, &mut tree);
         let last = match (more, shown.last()) {
@@ -264,9 +267,8 @@ impl View {
             events.push(event);
         }
         self.refresh();
-        let m = Metrics::of(&self.ui.look.theme);
-        let (shown, more) = (&self.shown, self.more);
-        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, &m, shown, more);
+        let (shown, more, at) = (&self.shown, self.more, now());
+        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at);
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut tree);
         let answers = &self.ui.responses;
         for entry in &self.shown {
@@ -292,33 +294,59 @@ impl View {
     }
 
     pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
+        let mut p = Painter::new(width, height);
+        self.paint_into(&mut p, translucent);
+        p
+    }
+
+    fn paint_into(&mut self, p: &mut Painter, translucent: bool) {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
-        let hair = hairline(factor);
-        let mut p = Painter::new(width, height);
-        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
-        for (at, entry) in self.shown.iter().enumerate() {
-            let card = self.rect(card_id(entry.id));
-            if entry.note.urgency == Urgency::Critical {
+        let card = |p: &mut Painter, rect: Rect| {
+            Panel::fill(
+                p,
+                &theme,
+                factor,
+                translucent,
+                rect,
+                Edge::Around,
+                theme.ink,
+            )
+        };
+        let cards: Vec<(Panel, Rect, bool)> = self
+            .shown
+            .iter()
+            .map(|entry| {
+                let rect = self.rect(card_id(entry.id));
+                (card(p, rect), rect, entry.note.urgency == Urgency::Critical)
+            })
+            .collect();
+        let more = (self.more > 0).then(|| card(p, self.rect(more_id())));
+        let critical = theme::named(&theme, "critical");
+        for (panel, rect, hot) in &cards {
+            if *hot {
                 let stripe = (STRIPE_DP * factor).round();
-                panel.stripe(
-                    &mut p,
-                    Rect::new(card.x, card.y, stripe, card.h),
-                    theme.accent,
-                );
-            }
-            if at > 0 {
-                p.fill(
-                    Rect::new(card.x, card.y, card.w, hair),
-                    0.0,
-                    theme.paper.alpha(RULE_ALPHA),
-                );
+                panel.stripe(p, Rect::new(rect.x, rect.y, stripe, rect.h), critical);
             }
         }
         p.snapshot_backdrop();
-        self.ui.paint(&mut p);
-        panel.edge(&mut p, &theme);
-        p
+        self.ui.paint(p);
+        for (panel, _, hot) in &cards {
+            match hot {
+                true => panel.ring(p, critical),
+                false => panel.edge(p, &theme),
+            }
+        }
+        if let Some(panel) = more {
+            panel.edge(p, &theme);
+        }
+    }
+}
+
+impl Content for View {
+    fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, _: f32, _: f32) {
+        self.step(r, dt);
+        self.paint_into(p, r.translucent());
     }
 }
 

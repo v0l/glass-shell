@@ -3,8 +3,11 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use glass_bench::core::input::{Event, KeyName, Mods, Point};
-use glass_bench::layer_run::{self, Finished, Flow, LayerOptions, Options, OutputDesc, WindowApp};
-use glass_bench::{Painter, Renderer};
+use glass_bench::layer_run::{
+    self, Anchor, Finished, Flow, LayerOptions, Margins, Options, OutputDesc, Warm, WindowApp, Zone,
+};
+use glass_bench::render::FontSet;
+use glass_bench::{Painter, Rect, Renderer, Theme};
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -83,29 +86,174 @@ impl Closer {
     }
 }
 
-pub struct Dismissable<A> {
+pub trait Content: WindowApp {
+    fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Inset(Margins),
+    Centred { size: (u32, u32), scrim: f32 },
+}
+
+impl Place {
+    pub fn rect(self, surface: (f32, f32), factor: f32) -> Rect {
+        let (width, height) = surface;
+        match self {
+            Place::Inset(m) => {
+                let px = |v: i32| (v as f32 * factor).round();
+                Rect::new(
+                    px(m.left),
+                    px(m.top),
+                    (width - px(m.left) - px(m.right)).max(1.0),
+                    (height - px(m.top) - px(m.bottom)).max(1.0),
+                )
+            }
+            Place::Centred { size, .. } => {
+                let w = (size.0 as f32 * factor).round().min(width);
+                let h = (size.1 as f32 * factor).round().min(height);
+                Rect::new(
+                    ((width - w) * 0.5).round(),
+                    ((height - h) * 0.5).round(),
+                    w,
+                    h,
+                )
+            }
+        }
+    }
+
+    pub fn layer(self, layer: LayerOptions) -> LayerOptions {
+        match self {
+            Place::Inset(bleed) => layer.with_bleed(bleed),
+            Place::Centred { .. } => LayerOptions {
+                anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                size: (0, 0),
+                zone: Zone::Ignore,
+                ..layer
+            },
+        }
+    }
+}
+
+pub struct Placed<A> {
     pub app: A,
+    place: Place,
+    backdrop: glass_bench::Color,
+    surface: (u32, u32),
+    factor: f64,
+    opaque: bool,
+}
+
+impl<A: Content> Placed<A> {
+    pub fn new(app: A, place: Place, theme: &Theme) -> Placed<A> {
+        Placed {
+            app,
+            place,
+            backdrop: theme.ink,
+            surface: (1, 1),
+            factor: 1.0,
+            opaque: false,
+        }
+    }
+
+    pub fn rect(&self) -> Rect {
+        let surface = (self.surface.0 as f32, self.surface.1 as f32);
+        match self.place {
+            Place::Inset(_) if self.opaque => Rect::new(0.0, 0.0, surface.0, surface.1),
+            place => place.rect(surface, self.factor as f32),
+        }
+    }
+
+    fn size_app(&mut self) {
+        let inner = self.rect();
+        self.app
+            .resized(inner.w as u32, inner.h as u32, self.factor);
+    }
+}
+
+impl<A: Content> WindowApp for Placed<A> {
+    fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
+        self.surface = (width, height);
+        self.factor = scale_factor;
+        self.size_app();
+    }
+
+    fn input(&mut self, event: Event) {
+        let event = match event {
+            Event::PointerMoved(at) => {
+                let inner = self.rect();
+                Event::PointerMoved(Point {
+                    x: at.x - inner.x,
+                    y: at.y - inner.y,
+                })
+            }
+            other => other,
+        };
+        self.app.input(event);
+    }
+
+    fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
+        if self.opaque == r.translucent() {
+            self.opaque = !r.translucent();
+            self.size_app();
+        }
+        let inner = self.rect();
+        let mut p = Painter::new(width, height);
+        let whole = Rect::new(0.0, 0.0, width, height);
+        match self.place {
+            Place::Centred { scrim, .. } if !self.opaque => {
+                p.fill(whole, 0.0, glass_bench::Color::BLACK.alpha(scrim));
+            }
+            Place::Inset(_) if !self.opaque => {}
+            _ => p.fill(whole, 0.0, self.backdrop),
+        }
+        p.push_translate(inner.x, inner.y);
+        self.app.draw(r, dt, &mut p, inner.w, inner.h);
+        p.pop_transform();
+        p
+    }
+
+    fn needs_redraw(&self) -> bool {
+        self.app.needs_redraw()
+    }
+
+    fn wait_ms(&self) -> u64 {
+        self.app.wait_ms()
+    }
+
+    fn set_wake(&mut self, wake: Wake) {
+        self.app.set_wake(wake);
+    }
+
+    fn flow(&self) -> Flow {
+        self.app.flow()
+    }
+}
+
+pub struct Dismissable<A> {
+    pub placed: Placed<A>,
     closer: Closer,
     delivered: bool,
-    size: (f32, f32),
     pointer: Option<Point>,
 }
 
-impl<A: WindowApp> Dismissable<A> {
-    pub fn new(app: A, closer: Closer) -> Dismissable<A> {
+impl<A: Content> Dismissable<A> {
+    pub fn new(placed: Placed<A>, closer: Closer) -> Dismissable<A> {
         Dismissable {
-            app,
+            placed,
             closer,
             delivered: false,
-            size: (0.0, 0.0),
             pointer: None,
         }
     }
 
+    pub fn app(&self) -> &A {
+        &self.placed.app
+    }
+
     fn outside(&self) -> bool {
-        let (width, height) = self.size;
-        self.pointer
-            .is_some_and(|p| p.x < 0.0 || p.y < 0.0 || p.x >= width || p.y >= height)
+        let inner = self.placed.rect();
+        self.pointer.is_some_and(|p| !inner.contains(p.x, p.y))
     }
 
     fn deliver(&mut self) {
@@ -114,7 +262,7 @@ impl<A: WindowApp> Dismissable<A> {
         }
         self.delivered = true;
         for down in [true, false] {
-            self.app.input(Event::Key {
+            self.placed.input(Event::Key {
                 key: KeyName::Escape,
                 down,
                 mods: Mods::default(),
@@ -124,10 +272,9 @@ impl<A: WindowApp> Dismissable<A> {
     }
 }
 
-impl<A: WindowApp> WindowApp for Dismissable<A> {
+impl<A: Content> WindowApp for Dismissable<A> {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
-        self.size = (width as f32, height as f32);
-        self.app.resized(width, height, scale_factor);
+        self.placed.resized(width, height, scale_factor);
     }
 
     fn input(&mut self, event: Event) {
@@ -142,40 +289,51 @@ impl<A: WindowApp> WindowApp for Dismissable<A> {
             }
             _ => {}
         }
-        self.app.input(event);
+        self.placed.input(event);
     }
 
     fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
         self.deliver();
-        self.app.frame(r, dt, width, height)
+        self.placed.frame(r, dt, width, height)
     }
 
     fn needs_redraw(&self) -> bool {
-        self.app.needs_redraw() || (!self.delivered && self.closer.asked())
+        self.placed.needs_redraw() || (!self.delivered && self.closer.asked())
     }
 
     fn wait_ms(&self) -> u64 {
-        self.app.wait_ms()
+        self.placed.wait_ms()
     }
 
     fn set_wake(&mut self, wake: Wake) {
         self.closer.wake_with(wake.clone());
-        self.app.set_wake(wake);
+        self.placed.set_wake(wake);
     }
 
     fn flow(&self) -> Flow {
-        self.app.flow()
+        self.placed.flow()
     }
 }
 
-pub fn run<A: WindowApp + 'static>(
+pub fn surface<A: WindowApp + 'static>(
     layer: LayerOptions,
     options: Options,
+    warm: &Warm,
+    make: impl FnMut(Option<&OutputDesc>) -> A + 'static,
+) -> Result<Finished<A>> {
+    layer_run::run_warm(layer, options, FontSet::bundled(), warm, make)
+}
+
+pub fn run<A: Content + 'static>(
+    layer: LayerOptions,
+    options: Options,
+    (place, theme): (Place, Theme),
+    warm: &Warm,
     closer: Closer,
     mut make: impl FnMut(Option<&OutputDesc>) -> A + 'static,
 ) -> Result<Finished<Dismissable<A>>> {
-    layer_run::run(layer, options, move |output| {
-        Dismissable::new(make(output), closer.clone())
+    surface(place.layer(layer), options, warm, move |output| {
+        Dismissable::new(Placed::new(make(output), place, &theme), closer.clone())
     })
 }
 

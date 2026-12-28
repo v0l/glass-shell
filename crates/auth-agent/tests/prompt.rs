@@ -8,6 +8,7 @@ use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
+use glass_shell::popup::{Place, Placed};
 use glass_shell::theme::surface_radii;
 
 #[derive(Default)]
@@ -66,7 +67,7 @@ impl Rig {
 
     fn wide(users: usize, width: u32) -> Rig {
         let look = glass_shell::theme::look("").unwrap();
-        let size = surface_size(&look, width, users, true);
+        let size = surface_size(&look, width, &request(users));
         let helper = Arc::new(Mutex::new(Helper::default()));
         let inbox = Inbox::default();
         let flow = Flow::new(request(users), fake(helper.clone()), inbox.clone());
@@ -227,15 +228,21 @@ fn a_visible_question_shows_what_is_typed() {
 fn the_prompt_closes_on_a_click_outside() {
     let rig = Rig::new(1);
     let (w, h) = rig.size;
-    let mut wrapped = glass_shell::popup::Dismissable::new(rig.prompt, Default::default());
-    wrapped.resized(w, h, 1.0);
-    wrapped.input(Event::PointerMoved(Point { x: -30.0, y: 10.0 }));
+    let theme = glass_shell::theme::theme("").unwrap();
+    let place = Place::Centred {
+        size: (w, h),
+        scrim: 0.45,
+    };
+    let placed = Placed::new(rig.prompt, place, &theme);
+    let mut wrapped = glass_shell::popup::Dismissable::new(placed, Default::default());
+    wrapped.resized(w + 200, h + 100, 1.0);
+    wrapped.input(Event::PointerMoved(Point { x: 70.0, y: 60.0 }));
     wrapped.input(Event::PointerButton {
         button: Button::Left,
         down: true,
     });
     let mut rig = Rig {
-        prompt: wrapped.app,
+        prompt: wrapped.placed.app,
         ..rig
     };
     rig.draw();
@@ -290,7 +297,7 @@ fn the_prompt_is_rounded_only_on_a_translucent_surface() {
         let mut rig = Rig::wide(1, 460);
         let (w, h) = rig.size;
         let radii = surface_radii(&rig.prompt.paint(w as f32, h as f32, translucent));
-        assert!(radii.len() >= 2, "{radii:?}");
+        assert!(!radii.is_empty(), "{radii:?}");
         assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
     }
 }

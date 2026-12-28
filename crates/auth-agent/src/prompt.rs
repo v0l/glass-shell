@@ -6,23 +6,32 @@ use glass_bench::core::nav::NavStack;
 use glass_bench::core::text_field::TextField;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
-use glass_bench::ui::look::Surface;
+use glass_bench::render::{FontSet, TextEngine};
+use glass_bench::ui::icons::icon_fit;
 use glass_bench::widgets::{
     Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
-use glass_bench::{Painter, Renderer};
+use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
-use glass_shell::theme::Panel;
+use glass_shell::popup::Content;
+use glass_shell::theme::{self, Edge, Panel, hairline};
 
-use crate::flow::{Flow, Note, Secret};
+use crate::flow::{Flow, Note, Request, Secret};
 
 const PAM_MAX_RESP_SIZE: usize = 512;
-const FIELD_ALPHA: f32 = 0.08;
 const MESSAGE_LINES: usize = 3;
 const DETAIL_LINES: usize = 2;
 const NOTE_LINES: usize = 2;
 const USER_COLUMNS: u32 = 2;
+const TITLE: &str = "Authentication required";
+const TITLE_DP: f32 = 26.0;
+const CLOSE_DP: f32 = 18.0;
+const LOCK_DP: f32 = 40.0;
+const LABEL_DP: f32 = 66.0;
+const BUTTON_DP: f32 = 88.0;
+const GAP_DP: f32 = 4.0;
+const NOTE_DP: f32 = 30.0;
+const LOCK: &str = "M12 1C15.500 1 18 3.500 18 7V10H21V23H3V10H6V7C6 3.500 8.500 1 12 1Z M12 4C10.300 4 9 5.300 9 7V10H15V7C15 5.300 13.700 4 12 4Z";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
@@ -46,6 +55,14 @@ pub fn cancel_button() -> Id {
     Id::new("cancel")
 }
 
+pub fn close_button() -> Id {
+    Id::new("close")
+}
+
+fn lock_slot() -> Id {
+    Id::new("lock")
+}
+
 pub fn accept_button() -> Id {
     Id::new("accept")
 }
@@ -54,84 +71,138 @@ pub fn user_button(at: usize) -> Id {
     Id::new("user").index(at as u32)
 }
 
-fn lines(theme: &glass_bench::Theme, size: f32, count: usize) -> f32 {
-    (size * theme.type_scale.line_height).ceil() * count as f32
+struct Shown<'a> {
+    request: &'a Request,
+    selected: usize,
+    placeholder: &'a str,
+    note: Option<&'a str>,
+    stopped: bool,
+    ready: bool,
 }
 
-pub fn surface_size(look: &Look, width: u32, users: usize, command: bool) -> (u32, u32) {
-    let m = Metrics::of(&look.theme);
-    let type_scale = look.theme.type_scale;
-    let mut parts = vec![
-        lines(&look.theme, type_scale.title, MESSAGE_LINES),
-        lines(&look.theme, type_scale.caption, 1),
-        m.field_h,
-        lines(&look.theme, type_scale.hint, NOTE_LINES),
-        look.theme.spacing.button_height,
-    ];
-    if command {
-        parts.push(lines(&look.theme, type_scale.hint, DETAIL_LINES));
+fn shown(flow: &Flow) -> Shown<'_> {
+    Shown {
+        request: flow.request(),
+        selected: flow.selected(),
+        placeholder: match flow.asked() {
+            Some(asked) => asked.text.trim_end_matches([':', ' ']),
+            None if flow.checking() => "Checking",
+            None if flow.stopped() => "",
+            None => "Waiting for the system",
+        },
+        note: flow.note().map(|note| match note {
+            Note::Error(text) | Note::Info(text) => text.as_str(),
+        }),
+        stopped: flow.stopped(),
+        ready: flow.asked().is_some() || flow.stopped(),
     }
-    if users > 1 {
-        let rows = users.div_ceil(USER_COLUMNS as usize);
-        let gaps = m.space(Space::Sm) * (rows - 1) as f32;
-        parts.push(look.theme.spacing.button_height * rows as f32 + gaps);
-    } else {
-        parts.push(lines(&look.theme, type_scale.hint, 1));
-    }
-    let gaps = m.space(Space::Sm) * (parts.len() - 1) as f32;
-    let height = parts.iter().sum::<f32>() + gaps + m.space(Space::Lg) * 2.0;
+}
+
+pub fn surface_size(look: &Look, width: u32, request: &Request) -> (u32, u32) {
+    let mut ui = Ui::new(*look, scale(1, 1, 1.0));
+    ui.scale = scale(width, u32::from(u16::MAX), 1.0);
+    let sample = Shown {
+        request,
+        selected: request.preferred,
+        placeholder: "",
+        note: None,
+        stopped: false,
+        ready: false,
+    };
+    let mut build = |t: &mut Tree, _: &Responses, _: &Query| screen(&sample, t);
+    let mut engine = TextEngine::with_fonts(false, &FontSet::bundled());
+    let meas: &mut dyn Measurer = &mut engine;
+    ui.frame(&mut NavStack::new(0u32), &[], 0.0, meas, &mut build);
+    let bottom = ui.responses.get(accept_button()).rect.bottom();
+    let height = bottom + Metrics::of(&look.theme).space(Space::Lg);
     (width, height.ceil() as u32)
 }
 
-fn screen(flow: &Flow, t: &mut Tree) {
-    let request = flow.request();
-    t.col().pad(Space::Lg).gap(Space::Sm).align(Align::Stretch);
+fn screen(shown: &Shown, t: &mut Tree) {
+    let request = shown.request;
+    t.col().align(Align::Stretch);
+    t.row()
+        .h(TITLE_DP)
+        .pad_xy(Space::Sm, Space::None)
+        .align(Align::Center);
+    t.col().w(CLOSE_DP);
+    t.end();
+    t.spacer().flex(1.0);
+    t.label(TITLE).role(Role::Title).wrap_lines(1);
+    t.spacer().flex(1.0);
+    t.button(close_button(), "\u{d7}").w(CLOSE_DP).h(CLOSE_DP);
+    t.end();
+    t.row().pad(Space::Lg).gap(Space::Lg).align(Align::Start);
+    t.col().w(LOCK_DP).align(Align::Center);
+    t.custom(lock_slot(), LOCK_DP, LOCK_DP);
+    t.end();
+    t.col().flex(1.0).gap(Space::Xs).align(Align::Stretch);
     t.label(&request.message)
         .role(Role::Title)
         .wrap_lines(MESSAGE_LINES);
     if let Some(command) = &request.command {
-        t.label(command).role(Role::Hint).wrap_lines(DETAIL_LINES);
+        t.label(command).dim().wrap_lines(DETAIL_LINES);
     }
-    t.label(&request.action)
-        .role(Role::Caption)
-        .dim()
-        .wrap_lines(1);
+    t.col().h(GAP_DP);
+    t.end();
+    t.row().gap(Space::Sm).align(Align::Center);
+    t.label("User").w(LABEL_DP).wrap_lines(1);
     if request.users.len() > 1 {
-        t.grid(USER_COLUMNS).gap(Space::Sm);
+        t.grid(USER_COLUMNS).gap(Space::Xs).flex(1.0);
         for (at, user) in request.users.iter().enumerate() {
+            let chosen = at == shown.selected;
             t.button(user_button(at), &user.name)
-                .selected(at == flow.selected());
+                .selected(chosen)
+                .effects(match chosen {
+                    true => theme::primary_style(),
+                    false => theme::button_style(),
+                });
         }
         t.end();
     } else {
-        t.label(&format!("as {}", request.users[flow.selected()].name))
-            .role(Role::Hint)
-            .dim()
+        t.label(&request.users[shown.selected].name)
+            .flex(1.0)
             .wrap_lines(1);
     }
-    let placeholder = match flow.asked() {
-        Some(asked) => asked.text.as_str(),
-        None if flow.checking() => "Checking",
-        None if flow.stopped() => "",
-        None => "Waiting for the system",
-    };
-    t.field(field(), placeholder).default_focus();
-    match flow.note() {
-        Some(Note::Error(text)) => t.label(text).role(Role::Hint).wrap_lines(NOTE_LINES),
-        Some(Note::Info(text)) => t.label(text).role(Role::Hint).wrap_lines(NOTE_LINES),
-        None => t.label("").role(Role::Hint),
-    };
-    t.spacer().flex(1.0);
+    t.end();
+    t.row().gap(Space::Sm).align(Align::Center);
+    t.label("Password").w(LABEL_DP).wrap_lines(1);
+    t.field(field(), shown.placeholder)
+        .default_focus()
+        .flex(1.0);
+    t.end();
+    t.col().h(NOTE_DP).align(Align::Stretch);
+    match shown.note {
+        Some(text) => {
+            t.label(text).role(Role::Caption).wrap_lines(NOTE_LINES);
+        }
+        None => {
+            t.label(&format!("Details: {}", request.action))
+                .role(Role::Caption)
+                .dim()
+                .wrap_lines(NOTE_LINES);
+        }
+    }
+    t.end();
     t.row().gap(Space::Sm);
     t.spacer().flex(1.0);
-    t.button(cancel_button(), "Cancel");
-    let accept = if flow.stopped() {
+    t.button(cancel_button(), "Cancel")
+        .min_w(BUTTON_DP)
+        .effects(theme::button_style());
+    let accept = if shown.stopped {
         "Try again"
     } else {
         "Authenticate"
     };
     t.button(accept_button(), accept)
-        .selected(flow.asked().is_some() || flow.stopped());
+        .min_w(BUTTON_DP)
+        .selected(shown.ready)
+        .effects(match shown.ready {
+            true => theme::primary_style(),
+            false => theme::button_style(),
+        });
+    t.end();
+    t.end();
     t.end();
     t.end();
 }
@@ -145,14 +216,7 @@ pub struct Prompt {
 }
 
 impl Prompt {
-    pub fn new(mut look: Look, flow: Flow) -> Prompt {
-        look.set(
-            Surface::Field,
-            SurfaceStyle::new(Stack::new().with(Fx::Fill {
-                tone: Tone::Paper,
-                a: FIELD_ALPHA,
-            })),
-        );
+    pub fn new(look: Look, flow: Flow) -> Prompt {
         let mut ui = Ui::new(look, scale(1, 1, 1.0));
         *ui.field_mut(field()) = TextField::new(PAM_MAX_RESP_SIZE - 1).secret();
         ui.text.focus(u64::from(field().0), KeyboardHint::Password);
@@ -254,11 +318,14 @@ impl Prompt {
     fn pass(&mut self, meas: &mut dyn Measurer, batch: &mut Vec<Event>, dt: f32) {
         let events = std::mem::take(batch);
         let flow = &self.flow;
-        let mut build = |t: &mut Tree, _: &Responses, _: &Query| screen(flow, t);
+        let mut build = |t: &mut Tree, _: &Responses, _: &Query| screen(&shown(flow), t);
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut build);
         let clicked = |id| self.ui.responses.get(id).clicked;
         let user = (0..self.flow.request().users.len()).find(|&at| clicked(user_button(at)));
-        let (cancel, accept) = (clicked(cancel_button()), clicked(accept_button()));
+        let (cancel, accept) = (
+            clicked(cancel_button()) || clicked(close_button()),
+            clicked(accept_button()),
+        );
         if cancel {
             self.flow.dismiss();
         } else if accept {
@@ -271,14 +338,40 @@ impl Prompt {
     }
 
     pub fn paint(&mut self, width: f32, height: f32, translucent: bool) -> Painter {
+        let mut p = Painter::new(width, height);
+        self.paint_into(&mut p, width, height, translucent);
+        p
+    }
+
+    fn paint_into(&mut self, p: &mut Painter, width: f32, height: f32, translucent: bool) {
         let theme = self.ui.look.theme;
         let factor = self.ui.scale.factor;
-        let mut p = Painter::new(width, height);
-        let panel = Panel::fill(&mut p, &theme, factor, translucent, width, height);
+        let rect = Rect::new(0.0, 0.0, width, height);
+        let window = theme::named(&theme, "window");
+        let panel = Panel::fill(p, &theme, factor, translucent, rect, Edge::Around, window);
+        let bar = (TITLE_DP * factor).round();
+        let title = Rect::new(0.0, 0.0, width, bar);
+        panel.stripe(p, title, theme::named(&theme, "titlebar"));
+        let rule = hairline(factor);
+        p.fill(
+            Rect::new(0.0, bar - rule, width, rule),
+            0.0,
+            theme::named(&theme, "titlebar_edge"),
+        );
         p.snapshot_backdrop();
-        self.ui.paint(&mut p);
-        panel.edge(&mut p, &theme);
-        p
+        self.ui.paint(p);
+        let slot = self.ui.responses.get(lock_slot()).rect.scaled(factor);
+        if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
+            icon_fit(p, slot, lock, theme.accent);
+        }
+        panel.edge(p, &theme);
+    }
+}
+
+impl Content for Prompt {
+    fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32) {
+        self.step(r, dt);
+        self.paint_into(p, width, height, r.translucent());
     }
 }
 

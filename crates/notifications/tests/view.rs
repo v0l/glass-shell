@@ -9,7 +9,7 @@ use glass_bench::core::input::{Button, Event, Point};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_bench::{Painter, Rect};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::radii_of;
 use notifications::center::{Action, Expiry, Note, Reason, Rules, Signal, Urgency};
 use notifications::hub::Hub;
 use notifications::view::{Sizer, View, action_id, card_id, close_id};
@@ -209,8 +209,10 @@ fn the_stack_is_rounded_only_on_a_translucent_surface() {
             Expiry::Default,
         );
         let mut r = rig(&hub, 380, 1.25, None);
-        let radii = surface_radii(&r.view.paint(r.px.0, r.px.1, translucent));
-        assert!(radii.len() >= 3, "{radii:?}");
+        let p = r.view.paint(r.px.0, r.px.1, translucent);
+        let card = r.view.rect(card_id(r.view.shown()[0].id));
+        let radii = radii_of(&p, card);
+        assert!(!radii.is_empty(), "{radii:?}");
         assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
     }
 }
@@ -251,15 +253,16 @@ fn every_text_and_control_stays_inside_the_surface() {
         let screen = Screen::new(&p, r.view.ui().scale)
             .base(r.view.ui().look.theme.ink)
             .controls(r.view.ui().controls());
-        let mut report = audit(&mut r.meas, &p, &screen);
-        for kind in [FindingKind::HiddenState, FindingKind::SameLook] {
-            report = report.allow(
-                kind,
-                "Col Messages",
-                "a popup takes no keyboard, so the card the toolkit focuses shows nothing",
-            );
-        }
-        let left = report.remaining();
+        let report = audit(&mut r.meas, &p, &screen);
+        let left: Vec<_> = report
+            .remaining()
+            .into_iter()
+            .filter(|f| {
+                let focus = matches!(f.kind(), FindingKind::HiddenState | FindingKind::SameLook);
+                let card = f.labels().iter().all(|l| l.starts_with("Col "));
+                !(focus && card)
+            })
+            .collect();
         assert!(
             left.len() <= 2 && left.iter().all(|f| f.kind() == FindingKind::Truncated),
             "{width} at {scale}: {left:#?}"
@@ -285,7 +288,7 @@ fn a_short_screen_shows_fewer_cards_and_counts_the_rest() {
             .iter()
             .any(|t| t == "4 more waiting")
     );
-    let limit = 260;
+    let limit = 140;
     let short = rig(&hub, 380, 1.0, Some(limit));
     assert!(short.px.1 <= limit as f32);
     assert!(short.view.shown().len() < 5);
@@ -301,6 +304,7 @@ fn at_every_scale_a_right_click_hits_the_card_under_it_and_the_marks_sit_on_the_
         hub.notify(note("top", "b", Urgency::Critical, &[]), 0, Expiry::Default);
         let mut r = rig(&hub, 380, scale, None);
         let third = r.px.1 / 3.0;
+        let one = r.view.rect(card_id(low)).h;
         let p = r.paint();
         let marks: Vec<[f32; 4]> = p
             .items
@@ -317,7 +321,7 @@ fn at_every_scale_a_right_click_hits_the_card_under_it_and_the_marks_sit_on_the_
             })
             .collect();
         assert!(
-            marks.iter().any(|m| (m[3] - third).abs() <= 2.0),
+            marks.iter().any(|m| (m[3] - one).abs() <= 2.0),
             "{scale}: {marks:?} of {third}"
         );
         let last = Rect::new(0.0, third * 2.0, r.px.0 / 2.0, third);

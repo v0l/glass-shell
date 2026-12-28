@@ -70,15 +70,19 @@ async fn client(mut tray: Tray) -> Result<Arc<Client>> {
     found.clone().context("the tray host is not running")
 }
 
-pub fn start_program(argv: &[String]) -> Result<u32> {
+pub fn spawn_program(argv: &[String]) -> Result<std::process::Child> {
     let (program, rest) = argv.split_first().context("no program set")?;
-    let mut child = std::process::Command::new(program)
+    std::process::Command::new(program)
         .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .with_context(|| format!("start {program}"))?;
+        .with_context(|| format!("start {program}"))
+}
+
+pub fn start_program(argv: &[String]) -> Result<u32> {
+    let mut child = spawn_program(argv)?;
     let pid = child.id();
     std::thread::spawn(move || child.wait());
     Ok(pid)

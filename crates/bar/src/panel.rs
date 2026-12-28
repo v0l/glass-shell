@@ -9,6 +9,7 @@ use crate::state::{Reading, State};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Apps,
     Calendar,
     Volume,
     Network,
@@ -29,6 +30,7 @@ pub struct Entry {
     pub detail: String,
     pub marked: bool,
     pub enabled: bool,
+    pub submenu: bool,
     pub act: Option<Act>,
 }
 
@@ -39,6 +41,7 @@ impl Entry {
             detail: String::new(),
             marked: false,
             enabled: true,
+            submenu: false,
             act: Some(act),
         }
     }
@@ -60,12 +63,15 @@ pub enum Line {
     Note(String),
     Entry(Entry),
     Level {
+        label: String,
         target: Target,
         percent: u32,
         max: u32,
         muted: bool,
     },
     Month(String),
+    Weekdays,
+    Today(String),
     Week {
         days: [String; 7],
         today: Option<usize>,
@@ -91,12 +97,8 @@ fn calendar(today: Date, shift: i32) -> Vec<Line> {
     let first = today.first_of_month();
     let shown = first.checked_add(shift.months()).unwrap_or(first);
     let mut lines = vec![
-        Line::Heading(today.strftime("%A %-d %B %Y").to_string()),
         Line::Month(shown.strftime("%B %Y").to_string()),
-        Line::Week {
-            days: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(String::from),
-            today: None,
-        },
+        Line::Weekdays,
     ];
     let lead = i64::from(shown.weekday().to_monday_zero_offset());
     let mut day = shown.checked_sub(lead.days()).unwrap_or(shown);
@@ -114,6 +116,8 @@ fn calendar(today: Date, shift: i32) -> Vec<Line> {
         }
         lines.push(Line::Week { days, today: mark });
     }
+    lines.push(Line::Rule);
+    lines.push(Line::Today(today.strftime("%A %-d %B").to_string()));
     lines
 }
 
@@ -134,6 +138,15 @@ fn volume(audio: &Audio, settings: &BarSettings) -> Vec<Line> {
             false => Target::Source(name.into()),
         };
         lines.push(Line::Heading(title.into()));
+        if let Some(d) = devices.iter().find(|d| &d.name == default) {
+            lines.push(Line::Level {
+                label: if out { "Volume" } else { "Level" }.into(),
+                target: target(&d.name),
+                percent: d.percent,
+                max,
+                muted: d.muted,
+            });
+        }
         for d in devices {
             let pick = Act::Run(Command::Default {
                 target: target(&d.name),
@@ -142,29 +155,33 @@ fn volume(audio: &Audio, settings: &BarSettings) -> Vec<Line> {
                 Entry::new(&d.description, pick).marked(&d.name == default),
             ));
         }
-        if let Some(d) = devices.iter().find(|d| &d.name == default) {
-            lines.push(Line::Level {
-                target: target(&d.name),
-                percent: d.percent,
-                max,
-                muted: d.muted,
-            });
-        }
+        lines.push(Line::Rule);
     }
     if !audio.streams.is_empty() {
-        lines.push(Line::Heading("Playing".into()));
+        lines.push(Line::Heading("Applications".into()));
         for s in &audio.streams {
-            lines.push(Line::Note(s.name.clone()));
             lines.push(Line::Level {
+                label: s.name.clone(),
                 target: Target::Stream(s.index),
                 percent: s.percent,
                 max,
                 muted: s.muted,
             });
         }
+        lines.push(Line::Rule);
+    }
+    if let Some(sink) = audio.sink() {
+        let target = Target::Sink(sink.name.clone());
+        let text = if sink.muted {
+            "Unmute output"
+        } else {
+            "Mute output"
+        };
+        lines.push(Line::Entry(
+            Entry::new(text, Act::Run(Command::Mute { target })).detail("XF86Mute"),
+        ));
     }
     if !settings.mixer.is_empty() {
-        lines.push(Line::Rule);
         lines.push(Line::Entry(Entry::new(
             "Open mixer",
             Act::Finish(Command::Mixer),
@@ -246,6 +263,7 @@ fn menu(state: &State, address: &str) -> Vec<Line> {
             detail: String::new(),
             marked: e.checked,
             enabled: e.enabled,
+            submenu: e.parent,
             act,
         }));
     }
@@ -263,6 +281,7 @@ pub fn lines(
     month: i32,
 ) -> Vec<Line> {
     match kind {
+        Kind::Apps => Vec::new(),
         Kind::Calendar => calendar(today, month),
         Kind::Volume => match &state.audio {
             Reading::Ready(audio) => volume(audio, settings),
@@ -286,7 +305,6 @@ mod tests {
                 Line::Week { days, .. } => Some(days.to_vec()),
                 _ => None,
             })
-            .skip(1)
             .flatten()
             .filter(|d| !d.is_empty())
             .collect()
@@ -309,7 +327,7 @@ mod tests {
             .collect();
         assert_eq!(marked, ["15"]);
         assert_eq!(days(&calendar(today, 1)).len(), 31);
-        assert_eq!(calendar(today, -2)[1], Line::Month("December 2027".into()));
+        assert_eq!(calendar(today, -2)[0], Line::Month("December 2027".into()));
     }
 
     #[test]

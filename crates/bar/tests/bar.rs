@@ -18,7 +18,7 @@ use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::config::BarSettings;
-use glass_shell::popup::{Closer, Dismissable};
+use glass_shell::popup::{Closer, Dismissable, Place, Placed};
 use glass_shell::theme::surface_radii;
 use jiff::Zoned;
 
@@ -111,6 +111,7 @@ fn state() -> State {
             flow: Flow::Discharging,
             seconds_left: Some(3700),
         })),
+        open: None,
     }
 }
 
@@ -221,6 +222,7 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
         assert_eq!(
             b.strip.chips(),
             [
+                Chip::Apps,
                 Chip::Workspace(1),
                 Chip::Workspace(2),
                 Chip::Workspace(3),
@@ -239,7 +241,7 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
             "10.100.2.139",
             "74%",
             "21%",
-            "Mon 27 Dec  18:55:39",
+            "Mon 27 Dec  18:55",
         ] {
             assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
         }
@@ -278,7 +280,10 @@ fn a_narrow_bar_cuts_the_title_and_nothing_else() {
 #[test]
 fn another_output_has_no_workspaces_or_title() {
     let mut b = bar(1280, 1.0, "B");
-    assert_eq!(b.strip.chips()[0], Chip::Tray(":1.9".into()));
+    assert_eq!(
+        &b.strip.chips()[..2],
+        [Chip::Apps, Chip::Tray(":1.9".into())]
+    );
     assert!(!b.texts().iter().any(|t| t == TITLE));
 }
 
@@ -452,8 +457,8 @@ fn panel(kind: Kind, scale: f32) -> Panel {
     let hub = Hub::new(state());
     let look = glass_shell::theme::pointer_look("").unwrap();
     let (send, ran) = channel();
-    let count = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0).len();
-    let size = (settings.panel_width, height_of(&look, count));
+    let shown = bar::panel::lines(&kind, &hub.snapshot(), &settings, now().date(), 0);
+    let size = (settings.panel_width, height_of(&look, &shown));
     let mut popup = Popup::new(look, kind, hub, Runner::to(send), settings, now().date());
     popup.resized(
         (size.0 as f32 * scale).round() as u32,
@@ -590,10 +595,14 @@ fn every_panel_and_tray_menu_closes_on_a_click_outside() {
         let mut p = panel(kind.clone(), 1.0);
         assert_eq!(p.popup.flow(), Run::Continue, "{kind:?}");
         let (w, h) = p.size;
-        let mut wrapped = Dismissable::new(p.popup, Closer::default());
-        wrapped.resized(w, h, 1.0);
-        click_outside(&mut wrapped, -20.0, 5.0);
-        wrapped.app.step(&mut p.meas, 1.0 / 60.0);
+        let theme = glass_shell::theme::theme("").unwrap();
+        let bleed = glass_shell::theme::hanging_bleed(&theme);
+        let placed = Placed::new(p.popup, Place::Inset(bleed), &theme);
+        let mut wrapped = Dismissable::new(placed, Closer::default());
+        let (left, right) = (bleed.left as u32, bleed.right as u32);
+        wrapped.resized(w + left + right, h + bleed.bottom as u32, 1.0);
+        click_outside(&mut wrapped, 2.0, 5.0);
+        wrapped.placed.app.step(&mut p.meas, 1.0 / 60.0);
         assert_eq!(wrapped.flow(), Run::Exit, "{kind:?}");
     }
 }
@@ -601,7 +610,7 @@ fn every_panel_and_tray_menu_closes_on_a_click_outside() {
 #[test]
 fn the_calendar_turns_months_and_escape_closes_it() {
     let mut p = panel(Kind::Calendar, 1.0);
-    let month = |p: &Panel| p.popup.shown()[1].clone();
+    let month = |p: &Panel| p.popup.shown()[0].clone();
     p.click(next_id());
     assert_eq!(month(&p), Line::Month("January 2028".into()));
     p.click(today_id());
@@ -630,7 +639,7 @@ fn every_panel_is_rounded_only_on_a_translucent_surface() {
             let mut p = panel(kind.clone(), 1.25);
             let (w, h) = (p.size.0 as f32 * 1.25, p.size.1 as f32 * 1.25);
             let radii = surface_radii(&p.popup.paint(w.round(), h.round(), translucent));
-            assert!(radii.len() >= 2, "{kind:?} {radii:?}");
+            assert!(!radii.is_empty(), "{kind:?} {radii:?}");
             assert!(
                 radii.iter().all(|r| (*r > 0.0) == translucent),
                 "{kind:?} {radii:?}"

@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use glass_bench::Theme;
 use glass_bench::layer_run::{
-    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Margins, Options,
+    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Warm,
 };
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::config::NotificationSettings;
 use glass_shell::logging::REVISION;
+use glass_shell::popup::{self, Place, Placed};
 use glass_shell::theme::{self, EDGE_GAP};
 use notifications::bus::{self, CONTROL, NAME, PATH};
 use notifications::center::{DEFAULT_ACTION, Entry, Rules};
@@ -304,21 +306,21 @@ fn daemon(cx: &Session, software: bool) -> Result<u8> {
         settings.width,
         settings.max_shown as usize,
     )));
-    popups(&hub, &sizer, software)
+    popups(&hub, &sizer, software, look.theme)
 }
 
-fn room(software: bool) -> Option<u32> {
+fn room(software: bool, warm: &Warm) -> Option<u32> {
     let options = Options {
         software,
         max_seconds: Some(0.0),
         ..Options::default()
     };
-    match layer_run::probe(layer(1, 1), options) {
+    match layer_run::probe_warm(layer(1, 1), options, warm) {
         Ok(report) => report
             .outputs
             .iter()
             .filter_map(|o| o.logical)
-            .map(|(_, h)| h.saturating_sub(2 * EDGE_GAP.unsigned_abs()))
+            .map(|(_, h)| h)
             .min(),
         Err(e) => {
             log::warn!("read the outputs: {e:#}");
@@ -327,12 +329,19 @@ fn room(software: bool) -> Option<u32> {
     }
 }
 
-fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool) -> ! {
+fn room_below(bleed: Margins) -> u32 {
+    2 * EDGE_GAP.unsigned_abs() + bleed.bottom.unsigned_abs()
+}
+
+fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool, theme: Theme) -> ! {
+    let warm = Warm::default();
+    let bleed = theme::bleed(&theme);
+    let place = Place::Inset(bleed);
     let mut software = software;
     let mut failed_at = None;
     loop {
         hub.wait_visible(failed_at.take());
-        let limit = room(software);
+        let limit = room(software, &warm).map(|h| h.saturating_sub(room_below(bleed)));
         let visible = hub.visible();
         let width = sizer.borrow().width;
         let fit = sizer.borrow_mut().fit(&visible, limit);
@@ -348,10 +357,16 @@ fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool) -> ! {
                 software: attempt,
                 ..Options::default()
             };
-            let done = layer_run::run(layer(width, fit.height), options, move |_| {
-                seen.set(true);
-                View::new(hub.clone(), sizer.clone(), limit, fit.height)
-            });
+            let done = popup::surface(
+                place.layer(layer(width, fit.height)),
+                options,
+                &warm,
+                move |_| {
+                    seen.set(true);
+                    let view = View::new(hub.clone(), sizer.clone(), limit, fit.height);
+                    Placed::new(view, place, &theme)
+                },
+            );
             if done.is_ok() {
                 software = attempt;
             }
@@ -364,7 +379,7 @@ fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool) -> ! {
                     fit.height,
                     finished.report.surfaces.len()
                 );
-                if !finished.apps.iter().any(View::stale) {
+                if !finished.apps.iter().any(|a| a.app.stale()) {
                     log::warn!("the compositor closed the popup, waiting for a change");
                     failed_at = Some(generation);
                 }

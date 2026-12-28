@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Margins, Options};
+use glass_bench::layer_run::{
+    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Options, Warm,
+};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::logging::REVISION;
-use glass_shell::popup::{self, Closer};
-use glass_shell::theme::{self, EDGE_GAP};
+use glass_shell::popup::{self, Closer, Place};
+use glass_shell::theme;
 use launcher::apps::{Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, terminal};
 use launcher::matching::{Searchable, rank};
@@ -251,8 +253,13 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     if surface {
         let look = theme::look(&cx.settings.theme_text()?)?;
         let launcher = &cx.settings.launcher;
+        let words = Words {
+            heading: "Applications".into(),
+            prompt: String::new(),
+            empty: String::new(),
+        };
         let report = layer_run::probe(
-            layer(surface_size(&look, launcher.width, launcher.rows)),
+            layer(surface_size(&look, launcher.width, launcher.rows, &words)),
             Options {
                 software,
                 ..Options::default()
@@ -273,13 +280,8 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
 fn layer(size: (u32, u32)) -> LayerOptions {
     LayerOptions {
         layer: Layer::Overlay,
+        anchor: Anchor::TOP | Anchor::LEFT,
         size,
-        margins: Margins {
-            top: EDGE_GAP,
-            right: EDGE_GAP,
-            bottom: EDGE_GAP,
-            left: EDGE_GAP,
-        },
         keyboard: KeyboardInteractivity::Exclusive,
         ..LayerOptions::default()
     }
@@ -298,7 +300,9 @@ fn show(
     accept: impl FnMut(&Choice) -> Result<(), String> + 'static,
 ) -> Result<Outcome> {
     let look = theme::look(&cx.settings.theme_text()?)?;
-    let size = surface_size(&look, cx.settings.launcher.width, shown.count);
+    let size = surface_size(&look, cx.settings.launcher.width, shown.count, &shown.words);
+    let place = Place::Inset(theme::hanging_bleed(&look.theme));
+    let warm = Warm::default();
     let accept = Rc::new(RefCell::new(accept));
     let finished = app::or_software(software, |software| {
         let (rows, words, accept) = (shown.rows.clone(), shown.words.clone(), accept.clone());
@@ -309,15 +313,26 @@ fn show(
             software,
             ..Options::default()
         };
-        let done = popup::run(layer(size), options, Closer::default(), move |_| {
-            seen.set(true);
-            let accept = accept.clone();
-            let accept: Accept = Box::new(move |c| (accept.borrow_mut())(c));
-            Menu::new(look, rows.clone(), words.clone(), accept)
-        });
+        let done = popup::run(
+            layer(size),
+            options,
+            (place, look.theme),
+            &warm,
+            Closer::default(),
+            move |_| {
+                seen.set(true);
+                let accept = accept.clone();
+                let accept: Accept = Box::new(move |c| (accept.borrow_mut())(c));
+                Menu::new(look, rows.clone(), words.clone(), accept)
+            },
+        );
         (done, made.get())
     })?;
-    let outcome = finished.apps.first().and_then(|d| d.app.outcome()).cloned();
+    let outcome = finished
+        .apps
+        .first()
+        .and_then(|d| d.app().outcome())
+        .cloned();
     Ok(outcome.unwrap_or(Outcome::Cancelled))
 }
 
@@ -340,7 +355,8 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
     let shown = Shown {
         rows,
         words: Words {
-            prompt: "Search apps".into(),
+            heading: "Applications".into(),
+            prompt: "Type to filter".into(),
             empty: "No apps match".into(),
         },
         count: rows_shown(lines.unwrap_or(cx.settings.launcher.rows))?,
@@ -392,6 +408,7 @@ fn dmenu(cx: &Session, prompt: Option<String>, lines: Option<u32>, software: boo
     let shown = Shown {
         rows,
         words: Words {
+            heading: String::new(),
             prompt: prompt.unwrap_or_else(|| "Filter".into()),
             empty: "No match. Enter prints what you typed".into(),
         },
