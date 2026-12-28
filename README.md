@@ -74,17 +74,19 @@ bar panel volume         # the lines a panel shows: calendar, volume, network, m
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
-It shows workspaces and the window title (Hyprland), tray, network, volume, battery and clock. Click the clock, network or volume for a panel. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, middle click volume to mute, hover the battery for the time left.
+It shows an Applications button, workspaces and the window title (Hyprland), tray, network, volume, battery and clock. Applications runs `bar.launcher`. Click the clock, network or volume for a panel. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, middle click volume to mute, hover the battery for the time left.
 
 In Hyprland: `exec-once = bar`. Run it instead of the Quickshell bar, not beside it, because only one of them can own the tray.
 
 ```toml
 [bar]
-height = 34
-clock = "%a %-d %b  %H:%M:%S"
+height = 24
+clock = "%a %-d %b  %H:%M"
 volume_step = 2
 volume_max = 150
-panel_width = 340
+panel_width = 340            # sound and network menus
+menu_width = 208             # tray menus
+launcher = ["launcher"]
 network_editor = ["nm-connection-editor"]
 mixer = ["pavucontrol"]
 ```
@@ -98,7 +100,7 @@ mixer = ["pavucontrol"]
 level = "info"
 
 [launcher]
-width = 560                  # logical pixels
+width = 320                  # logical pixels
 rows = 8
 terminal = ["foot"]          # command prefix for terminal apps, else $TERMINAL or xdg-terminal-exec
 
@@ -106,13 +108,13 @@ terminal = ["foot"]          # command prefix for terminal apps, else $TERMINAL 
 width = 460                  # password prompt, logical pixels
 
 [osd]
-width = 320                  # logical pixels
-margin = 64                  # distance from the bottom edge
+width = 200                  # logical pixels
+margin = 4                   # gap under the bar
 timeout_ms = 1500
 backlight = ""               # device name, empty picks firmware, then platform, then raw
 
 [notifications]
-width = 380                  # logical pixels
+width = 300                  # logical pixels
 max_shown = 5
 history = 100
 timeout_low = 5              # seconds, 0 stays; used when the sender asks for no time
@@ -120,7 +122,7 @@ timeout_normal = 8
 timeout_critical = 0
 
 [theme.colors]
-accent = "#f0b453"           # any glass_bench theme table
+accent = "#1a5fb4"           # any glass_bench theme table
 ```
 
 Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the level and copies the log to stderr. Report problems in the repository's issues.
