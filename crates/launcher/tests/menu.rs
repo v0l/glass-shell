@@ -6,6 +6,8 @@ use glasswork::check::{FindingKind, Screen, audit};
 use glasswork::core::input::{Event, KeyName, Mods};
 use glasswork::layer_run::{Flow, WindowApp};
 use glasswork::render::{Item, TextEngine, TextMeasurer};
+use glasswork::ui::icons::{Icon, icon_fit};
+use glasswork::{Painter, Rect};
 use launcher::matching::Searchable;
 use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -488,6 +490,51 @@ fn the_run_row_and_the_app_icons_are_laid_out_inside_the_surface() {
         "{icon:?}"
     );
     assert!(r.menu.row_rect(7).bottom() <= run.y);
+}
+
+#[test]
+fn icons_of_rows_scrolled_out_of_the_list_are_not_painted() {
+    let mut r = runner();
+    for steps in [0, NAMES.len() - 1] {
+        for _ in 0..steps {
+            r.key(KeyName::Down);
+            r.settle();
+        }
+        let list = r.menu.list_rect();
+        let theme = r.menu.ui().look.theme;
+        let inks: Vec<[f32; 4]> = [theme.paper, theme.on_accent]
+            .into_iter()
+            .flat_map(|ink| {
+                let mut one = Painter::new(16.0, 16.0);
+                let area = Rect::new(0.0, 0.0, 16.0, 16.0);
+                icon_fit(&mut one, area, Icon::Grid, ink.alpha(0.5));
+                one.items.into_iter().filter_map(|i| match i {
+                    Item::Quad(q, _) => Some(q.c0),
+                    _ => None,
+                })
+            })
+            .collect();
+        let p = r.menu.paint(r.px.0, r.px.1, false);
+        let mut drawn = 0;
+        for item in &p.items {
+            let Item::Quad(q, _) = item else { continue };
+            if !inks.contains(&q.c0) {
+                continue;
+            }
+            let [_, y, _, h] = q.rect;
+            let top = y.max(q.clip[1]);
+            let bottom = (y + h).min(q.clip[1] + q.clip[3]);
+            if bottom <= top {
+                continue;
+            }
+            drawn += 1;
+            assert!(
+                top >= list.y - 0.5 && bottom <= list.bottom() + 0.5,
+                "{steps}: {top}..{bottom} outside {list:?}"
+            );
+        }
+        assert!(drawn > 0);
+    }
 }
 
 #[test]

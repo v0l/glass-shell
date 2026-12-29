@@ -381,6 +381,10 @@ impl Menu {
         self.ui.responses.get(row_id(item)).rect
     }
 
+    pub fn list_rect(&self) -> Rect {
+        self.ui.responses.get(list()).rect
+    }
+
     pub fn run_rect(&self) -> Rect {
         self.ui.responses.get(run_id()).rect
     }
@@ -411,7 +415,15 @@ impl Menu {
         if !self.model.icons {
             return;
         }
-        for &item in &self.model.shown {
+        let (pinned, listed) = self.model.shown.split_at(self.model.split);
+        self.paint_slots(p, factor, pinned);
+        p.push_clip(self.list_rect().scaled(factor));
+        self.paint_slots(p, factor, listed);
+        p.pop_clip();
+    }
+
+    fn paint_slots(&self, p: &mut Painter, factor: f32, items: &[usize]) {
+        for &item in items {
             let slot = self.icon_rect(item);
             if slot.h <= 0.0 {
                 continue;
