@@ -16,6 +16,7 @@ pub enum Kind {
     Apps,
     Calendar,
     Volume,
+    Battery,
     Network,
     Menu(String),
     System,
@@ -537,6 +538,20 @@ fn menu(state: &State, address: &str) -> Vec<Line> {
     lines
 }
 
+fn battery(state: &State) -> Vec<Line> {
+    match &state.battery {
+        Reading::Ready(Some(b)) => {
+            let mut lines = vec![Line::Heading(format!("Battery {}%", b.percent))];
+            lines.push(Line::Note(b.flow.words().into()));
+            lines.extend(b.remaining().map(Line::Note));
+            lines
+        }
+        Reading::Ready(None) => vec![Line::Note("No battery".into())],
+        Reading::Waiting => vec![Line::Note("Reading the battery".into())],
+        Reading::Failed(why) => vec![Line::Note(why.clone())],
+    }
+}
+
 pub fn lines(
     kind: &Kind,
     state: &State,
@@ -557,6 +572,7 @@ pub fn lines(
             Reading::Failed(why) => vec![Line::Note(why.clone())],
         },
         Kind::Network => network(state, settings, view.bridges),
+        Kind::Battery => battery(state),
         Kind::Menu(address) => menu(state, address),
     }
 }
