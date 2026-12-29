@@ -7,7 +7,7 @@ edition = "2024"
 version = "0.1.0"
 
 [workspace.dependencies]
-glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "348b696bc15b04c1ab69f551eb18e09aed890e21", features = ["layer-shell", "bundled-fonts"] }
+glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f", features = ["layer-shell", "bundled-fonts"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
