@@ -368,6 +368,10 @@ fn control(fill_name: &'static str, edge: &'static str) -> Stack {
     bordered(swatch_fill(fill_name), Tone::Named(edge))
 }
 
+pub fn inert_style() -> SurfaceStyle {
+    SurfaceStyle::new(Stack::new())
+}
+
 pub fn button_style() -> SurfaceStyle {
     let rest = control("control", "control_edge");
     SurfaceStyle::new(rest)

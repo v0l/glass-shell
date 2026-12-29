@@ -199,6 +199,7 @@ fn screen(shown: &Shown, height: f32, t: &mut Tree) {
     t.col().align(Align::Center);
     t.spacer().flex(1.0);
     t.list_row(card())
+        .effects(glass_shell::theme::inert_style())
         .w(shown.settings.width as f32)
         .h(height)
         .pad(Space::Lg)

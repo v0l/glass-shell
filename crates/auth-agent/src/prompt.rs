@@ -173,7 +173,11 @@ fn sized(look: &Look, width: u32, request: &Request, details: bool) -> (u32, u32
 fn screen(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
     let request = shown.request;
     t.row().pad(Space::Sm).gap(Space::Sm).align(Align::Stretch);
-    t.list_row(seal_id()).w(SEAL_DP).pad(Space::Sm).passive();
+    t.list_row(seal_id())
+        .effects(theme::inert_style())
+        .w(SEAL_DP)
+        .pad(Space::Sm)
+        .passive();
     t.col().flex(1.0).gap(Space::Md).align(Align::Center);
     t.spacer().flex(1.0);
     t.custom(lock_slot(), WINDOW_ICON_DP, WINDOW_ICON_DP);

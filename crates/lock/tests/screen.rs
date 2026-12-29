@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use glass_bench::Painter;
-use glass_bench::core::input::{Event, KeyName, Mods};
+use glass_bench::core::input::{Event, KeyName, Mods, Point};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::TextEngine;
 use glass_shell::config::LockSettings;
@@ -125,6 +125,22 @@ fn the_right_password_unlocks_every_output() {
     assert_eq!(rig.asked.try_recv().as_deref(), Ok("open sesame"));
     assert_eq!(rig.state(), State::Open);
     assert!(rig.unlocking());
+}
+
+#[test]
+fn the_card_does_not_light_up_under_the_pointer() {
+    let mut rig = Rig::new(1, right);
+    rig.step();
+    let inside = rig.screens[0].ui().responses.get(card()).rect;
+    let mut painted = |x: f32, y: f32| {
+        rig.screens[0].input(Event::PointerMoved(Point { x, y }));
+        for _ in 0..60 {
+            rig.step();
+        }
+        format!("{:?}", rig.screens[0].paint(1280.0, 720.0).items)
+    };
+    let away = painted(1.0, 1.0);
+    assert_eq!(away, painted(inside.x + 3.0, inside.y + 3.0));
 }
 
 #[test]

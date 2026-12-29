@@ -135,6 +135,7 @@ fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
                     .pad_xy(Space::Sm, Space::None)
                     .gap(Space::None);
                 t.list_row(line_id(at))
+                    .effects(theme::inert_style())
                     .flex(1.0)
                     .h(SEGMENTS_DP)
                     .pad(Space::None)

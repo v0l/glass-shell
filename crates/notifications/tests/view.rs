@@ -93,6 +93,37 @@ impl Rig {
     }
 }
 
+#[path = "../../shell/tests/common/probe.rs"]
+mod probe;
+
+#[test]
+fn a_card_and_its_buttons_are_hovered_over_their_text_and_empty_space() {
+    for scale in [1.0, 1.25] {
+        let (hub, _signals) = hub();
+        hub.notify(
+            note(
+                "Call",
+                "Ringing",
+                Urgency::Normal,
+                &[("yes", "Answer"), ("no", "Decline")],
+            ),
+            0,
+            Expiry::Default,
+        );
+        let mut r = rig(&hub, 360, scale, None);
+        let probes = probe::probes(&r.view.ui().tree.nodes);
+        assert!(probes.len() > 6);
+        for (row, at) in probes {
+            r.view.input(Event::PointerMoved(Point {
+                x: at.x * scale,
+                y: at.y * scale,
+            }));
+            r.settle();
+            assert_eq!(r.view.ui().hovered(), row, "{at:?} {scale}");
+        }
+    }
+}
+
 fn closed(id: u32) -> Signal {
     Signal::Closed {
         id,

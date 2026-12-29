@@ -207,6 +207,7 @@ impl Model {
                 .align(Align::Stretch);
             for side in 0..2 {
                 t.list_row(well_id(side))
+                    .effects(glass_shell::theme::inert_style())
                     .w(column)
                     .pad(Space::None)
                     .gap(Space::None)
