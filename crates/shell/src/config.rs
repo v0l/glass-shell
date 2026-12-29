@@ -26,6 +26,7 @@ pub struct Settings {
     pub osd: OsdSettings,
     pub notifications: NotificationSettings,
     pub auth: AuthSettings,
+    pub lock: LockSettings,
     pub theme: toml::Table,
 }
 
@@ -82,6 +83,23 @@ pub struct AuthSettings {
 impl Default for AuthSettings {
     fn default() -> AuthSettings {
         Settings::default().auth
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LockSettings {
+    pub width: u32,
+    pub clock: String,
+    pub date: String,
+    pub pam_service: String,
+    pub fingerprint: bool,
+    pub fingerprint_tries: u32,
+}
+
+impl Default for LockSettings {
+    fn default() -> LockSettings {
+        Settings::default().lock
     }
 }
 
@@ -146,6 +164,14 @@ impl Default for Settings {
                 timeout_critical: 0,
             },
             auth: AuthSettings { width: 460 },
+            lock: LockSettings {
+                width: 320,
+                clock: "%H:%M".into(),
+                date: "%A %-d %B".into(),
+                pam_service: String::new(),
+                fingerprint: true,
+                fingerprint_tries: 3,
+            },
             theme: toml::Table::new(),
         }
     }
@@ -194,6 +220,13 @@ impl Settings {
         }
         if self.notifications.width == 0 || self.notifications.max_shown == 0 {
             bail!("notifications.width and notifications.max_shown must be at least 1");
+        }
+        if self.lock.width == 0 || self.lock.fingerprint_tries == 0 {
+            bail!("lock.width and lock.fingerprint_tries must be at least 1");
+        }
+        for (key, format) in [("lock.clock", &self.lock.clock), ("lock.date", &self.lock.date)] {
+            jiff::fmt::strtime::format(format, &jiff::Zoned::now())
+                .with_context(|| format!("{key} {format:?}"))?;
         }
         let bar = &self.bar;
         if [
@@ -500,7 +533,9 @@ mod tests {
         let mut store = Store::open(&dir.path().join("c.db"), &dir.path().join("none")).unwrap();
         for key in Settings::keys() {
             assert!(
-                store.set(&key, toml::Value::Boolean(true)).is_err(),
+                store
+                    .set(&key, toml::Value::Array(vec![toml::Value::Boolean(true)]))
+                    .is_err(),
                 "{key}"
             );
         }
@@ -513,6 +548,9 @@ mod tests {
             ("bar.height", "0"),
             ("bar.menu_width", "0"),
             ("bar.clock", "%!"),
+            ("lock.width", "0"),
+            ("lock.clock", "%!"),
+            ("lock.fingerprint_tries", "0"),
             ("notifications.width", "0"),
             ("notifications.max_shown", "0"),
             ("log.level", "loud"),

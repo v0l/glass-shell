@@ -12,10 +12,11 @@ use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, config, or_software, out, out_json};
 use glass_shell::logging::REVISION;
+use glass_shell::pam::{self, Stack};
 use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme::{self, size::WINDOW_SCRIM};
 
-const PAM_SERVICES: [&str; 2] = ["/etc/pam.d/polkit-1", "/usr/lib/pam.d/polkit-1"];
+const PAM_SERVICE: &str = "polkit-1";
 
 #[derive(Parser)]
 #[command(version, about = "Polkit authentication agent for glass-shell")]
@@ -72,19 +73,6 @@ fn run(cli: Cli) -> Result<u8> {
     Ok(code)
 }
 
-fn pam_stack() -> Option<(&'static str, Vec<String>)> {
-    PAM_SERVICES.into_iter().find_map(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
-        let auth = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with("auth") || l.starts_with("@include common-auth"))
-            .map(str::to_string)
-            .collect();
-        Some((path, auth))
-    })
-}
-
 fn layer(size: (u32, u32)) -> LayerOptions {
     LayerOptions {
         layer: Layer::Overlay,
@@ -96,11 +84,9 @@ fn layer(size: (u32, u32)) -> LayerOptions {
 
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     let session = agent::session_id();
-    let pam = pam_stack();
+    let pam = pam::stack(PAM_SERVICE);
     let p = &cx.paths;
-    let fingerprint = pam
-        .as_ref()
-        .is_some_and(|(_, auth)| auth.iter().any(|l| l.contains("pam_fprintd")));
+    let fingerprint = pam.as_ref().is_some_and(Stack::fingerprint);
     if cx.json {
         out_json(&serde_json::json!({
             "revision": REVISION,
@@ -111,8 +97,8 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             "settings": cx.settings,
             "session": session.as_ref().ok(),
             "locale": agent::locale(),
-            "pam_service": pam.as_ref().map(|(path, _)| path),
-            "pam_auth": pam.as_ref().map(|(_, auth)| auth),
+            "pam_service": pam.as_ref().map(|stack| &stack.path),
+            "pam_auth": pam.as_ref().map(|stack| &stack.auth),
             "fingerprint": fingerprint,
         }))?;
     } else {
@@ -129,8 +115,8 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
         }
         out(&format!("locale\t{}", agent::locale()))?;
         match &pam {
-            Some((path, auth)) => {
-                out(&format!("pam\t{path}"))?;
+            Some(Stack { path, auth }) => {
+                out(&format!("pam\t{}", path.display()))?;
                 for line in auth {
                     out(&format!("pam auth\t{line}"))?;
                 }
@@ -275,8 +261,8 @@ fn narrate(cx: &Session, job: &Job, start: &Start) -> Result<Outcome> {
 fn listen(cx: &Session, headless: bool, software: bool) -> Result<u8> {
     let (session, from) = agent::session_id()?;
     log::info!("session {session} from {from}, locale {}", agent::locale());
-    match pam_stack() {
-        Some((path, auth)) => log::info!("{path}: {auth:?}"),
+    match pam::stack(PAM_SERVICE) {
+        Some(Stack { path, auth }) => log::info!("{}: {auth:?}", path.display()),
         None => log::warn!("no polkit-1 PAM service file"),
     }
     theme::look(&cx.settings.theme_text()?)?;

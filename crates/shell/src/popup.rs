@@ -20,10 +20,11 @@ pub enum Surface {
     PasswordPrompt,
     Notifications,
     Overlay,
+    LockProbe,
 }
 
 impl Surface {
-    pub const ALL: [Surface; 7] = [
+    pub const ALL: [Surface; 8] = [
         Surface::BarStrip,
         Surface::BarPanel,
         Surface::TrayMenu,
@@ -31,6 +32,7 @@ impl Surface {
         Surface::PasswordPrompt,
         Surface::Notifications,
         Surface::Overlay,
+        Surface::LockProbe,
     ];
 
     pub fn dismissible(self) -> bool {
@@ -38,7 +40,10 @@ impl Surface {
             Surface::BarPanel | Surface::TrayMenu | Surface::Launcher | Surface::PasswordPrompt => {
                 true
             }
-            Surface::BarStrip | Surface::Notifications | Surface::Overlay => false,
+            Surface::BarStrip
+            | Surface::Notifications
+            | Surface::Overlay
+            | Surface::LockProbe => false,
         }
     }
 
@@ -50,6 +55,7 @@ impl Surface {
             Surface::PasswordPrompt => "auth-agent/src/main.rs",
             Surface::Notifications => "notifications/src/main.rs",
             Surface::Overlay => "osd/src/main.rs",
+            Surface::LockProbe => "lock/src/main.rs",
         }
     }
 }

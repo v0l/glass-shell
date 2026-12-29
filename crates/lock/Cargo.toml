@@ -1,0 +1,26 @@
+[package]
+name = "lock"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+glass-shell = { path = "../shell" }
+glass_bench = { workspace = true, features = ["session-lock"] }
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zbus = { workspace = true, features = ["async-io", "blocking-api"] }
+async-io = "2"
+futures-lite = "2"
+nix = { version = "0.32", features = ["user"] }
+nonstick = "0.1"
+smithay-client-toolkit = "0.20"
+zeroize = "1"
+zeroizing-alloc = "0.1"
+
+[dev-dependencies]
+glass_bench = { workspace = true, features = ["check"] }
+tempfile = "3"

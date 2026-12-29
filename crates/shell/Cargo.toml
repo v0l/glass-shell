@@ -13,6 +13,8 @@ toml.workspace = true
 clap = { workspace = true }
 jiff = { workspace = true }
 xdg = "3"
+async-channel = "2"
+zeroize = "1"
 pulseaudio = "0.3"
 flexi_logger = "0.32"
 log-panics = { version = "2", features = ["with-backtrace"] }

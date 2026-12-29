@@ -1,8 +1,11 @@
 pub mod app;
 pub mod audio;
+pub mod clock;
 pub mod config;
+pub mod inbox;
 pub mod logging;
 mod overrides;
+pub mod pam;
 pub mod paths;
 pub mod popup;
 pub mod theme;
