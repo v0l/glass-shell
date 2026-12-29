@@ -10,7 +10,7 @@ use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
-use glass_shell::popup::{Content, Place, Placed};
+use glass_shell::popup::{Place, Placed};
 use glass_shell::theme::surface_radii;
 
 #[derive(Default)]

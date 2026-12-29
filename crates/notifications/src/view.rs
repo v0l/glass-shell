@@ -231,7 +231,7 @@ impl View {
             return;
         }
         let fit = self.sizer.borrow_mut().fit(&visible, self.limit);
-        self.stale |= fit.height != self.height;
+        self.height = fit.height;
         self.shown = visible[..fit.count].to_vec();
         self.more = visible.len() - fit.count;
     }
@@ -370,6 +370,12 @@ impl WindowApp for View {
 
     fn set_wake(&mut self, wake: Wake) {
         self.hub.set_wake(Some(wake));
+    }
+
+    fn wanted_size(&mut self) -> Option<(u32, u32)> {
+        self.refresh();
+        let width = self.sizer.borrow().width;
+        (!self.stale).then_some((width, self.height))
     }
 
     fn flow(&self) -> Flow {

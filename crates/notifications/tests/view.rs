@@ -131,7 +131,7 @@ fn a_button_takes_its_action_the_cross_closes_and_a_click_activates() {
             closed(ids[2])
         ]
     );
-    assert!(r.view.stale() && r.view.flow() == Flow::Exit);
+    assert!(!r.view.stale() && r.view.flow() == Flow::Continue);
 
     let mut r = rig(&hub, 380, 1.0, None);
     r.click(r.view.rect(close_id(ids[1])), Button::Left);
@@ -150,6 +150,38 @@ fn a_button_takes_its_action_the_cross_closes_and_a_click_activates() {
         ]
     );
     assert!(hub.visible().is_empty());
+}
+
+#[test]
+fn a_height_change_resizes_the_popup_and_an_empty_stack_closes_it() {
+    let (hub, _signals) = hub();
+    let first = hub.notify(
+        note("one", "body", Urgency::Normal, &[]),
+        0,
+        Expiry::Default,
+    );
+    let mut r = rig(&hub, 380, 1.0, None);
+    let (width, short) = r.view.wanted_size().unwrap();
+    assert_eq!((width, short), (380, r.px.1 as u32));
+
+    let second = hub.notify(
+        note("two", "body", Urgency::Normal, &[]),
+        0,
+        Expiry::Default,
+    );
+    let (_, tall) = r.view.wanted_size().unwrap();
+    assert!(tall > short);
+    r.settle();
+    assert_eq!(r.view.shown().len(), 2);
+    assert_eq!(r.view.flow(), Flow::Continue);
+
+    hub.close(second, Reason::Dismissed);
+    assert_eq!(r.view.wanted_size(), Some((380, short)));
+    assert_eq!(r.view.flow(), Flow::Continue);
+
+    hub.close(first, Reason::Dismissed);
+    assert_eq!(r.view.wanted_size(), None);
+    assert!(r.view.stale() && r.view.flow() == Flow::Exit);
 }
 
 #[test]

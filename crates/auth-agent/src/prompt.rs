@@ -539,13 +539,13 @@ impl Content for Prompt {
         self.step(r, dt);
         self.paint_into(p, width, height, r.translucent());
     }
-
-    fn wanted_size(&self) -> Option<(u32, u32)> {
-        self.size
-    }
 }
 
 impl WindowApp for Prompt {
+    fn wanted_size(&mut self) -> Option<(u32, u32)> {
+        self.size
+    }
+
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
         self.ui.scale = scale(width, height, scale_factor);
         self.resize = false;

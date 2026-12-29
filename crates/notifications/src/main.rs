@@ -375,7 +375,7 @@ fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool, theme: The
         match shown {
             Ok(finished) => {
                 log::info!(
-                    "popup of {} px closed, room for {limit:?} px, {} surfaces",
+                    "popup opened at {} px closed, room for {limit:?} px, {} surfaces",
                     fit.height,
                     finished.report.surfaces.len()
                 );

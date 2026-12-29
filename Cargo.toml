@@ -7,14 +7,14 @@ edition = "2024"
 version = "0.1.0"
 
 [workspace.dependencies]
-glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f", features = ["layer-shell", "bundled-fonts"] }
+glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "5b44a10e4958263a25c8219fb3babb2f05f224db", features = ["layer-shell", "bundled-fonts"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
 log = "0.4"
 freedesktop-icons = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
-glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f" }
+glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "5b44a10e4958263a25c8219fb3babb2f05f224db" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

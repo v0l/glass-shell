@@ -93,10 +93,6 @@ impl Closer {
 
 pub trait Content: WindowApp {
     fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32);
-
-    fn wanted_size(&self) -> Option<(u32, u32)> {
-        None
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,6 +247,13 @@ impl<A: Content> WindowApp for Placed<A> {
         self.app.set_wake(wake);
     }
 
+    fn wanted_size(&mut self) -> Option<(u32, u32)> {
+        match self.place {
+            Place::Inset(_) => self.app.wanted_size(),
+            Place::Centred { .. } => None,
+        }
+    }
+
     fn flow(&self) -> Flow {
         self.app.flow()
     }
@@ -301,6 +304,10 @@ impl<A: Content> Dismissable<A> {
 impl<A: Content> WindowApp for Dismissable<A> {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
         self.placed.resized(width, height, scale_factor);
+    }
+
+    fn wanted_size(&mut self) -> Option<(u32, u32)> {
+        self.placed.wanted_size()
     }
 
     fn input(&mut self, event: Event) {
@@ -372,6 +379,10 @@ mod tests {
     struct Seen(Vec<(f32, f32)>);
 
     impl WindowApp for Seen {
+        fn wanted_size(&mut self) -> Option<(u32, u32)> {
+            Some((300, self.0.len() as u32))
+        }
+
         fn input(&mut self, event: Event) {
             match event {
                 Event::PointerMoved(at) | Event::Touch { at, .. } => self.0.push((at.x, at.y)),
@@ -406,6 +417,22 @@ mod tests {
             at,
         });
         assert_eq!(placed.app.0, [(5.0, 7.0), (5.0, 7.0)]);
+    }
+
+    #[test]
+    fn a_wrapped_app_can_still_resize_its_surface() {
+        let theme = crate::theme::theme("").unwrap();
+        let place = Place::Inset(crate::theme::bleed(&theme));
+        let mut placed = Placed::new(Seen(Vec::new()), place, &theme);
+        assert_eq!(placed.wanted_size(), Some((300, 0)));
+        let mut dismissable = Dismissable::new(placed, Closer::default());
+        assert_eq!(dismissable.wanted_size(), Some((300, 0)));
+        let centred = Place::Centred {
+            size: (300, 200),
+            scrim: 0.5,
+        };
+        let mut placed = Placed::new(Seen(Vec::new()), centred, &theme);
+        assert_eq!(placed.wanted_size(), None);
     }
 
     fn sources(dir: &Path, found: &mut Vec<(String, String)>, crates: &Path) {
