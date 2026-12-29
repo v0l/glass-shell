@@ -26,7 +26,8 @@ use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::clock::clock_wait_ms;
 use glass_shell::config::BarSettings;
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::size::BEAD_MIN_TOP_DP;
+use glass_shell::theme::{outlines, surface_radii};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
 
@@ -334,6 +335,20 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
             right = r.right();
         }
         assert!(right <= 1280.0);
+    }
+}
+
+#[test]
+fn beads_stay_off_the_top_edge_and_draw_no_outline() {
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let (w, h) = b.px;
+        let painter = b.strip.paint(w, h);
+        assert!(outlines(&painter, &b.strip.ui().look.theme).is_empty());
+        for chip in b.strip.chips() {
+            let r = b.strip.rect(chip);
+            assert!(r.y >= BEAD_MIN_TOP_DP, "{chip:?} at {scale}: {r:?}");
+        }
     }
 }
 
@@ -959,7 +974,10 @@ fn every_panel_is_rounded_only_on_a_translucent_surface() {
         for translucent in [false, true] {
             let mut p = panel(kind.clone(), 1.25);
             let (w, h) = (p.size.0 as f32 * 1.25, p.size.1 as f32 * 1.25);
-            let radii = surface_radii(&p.popup.paint(w.round(), h.round(), translucent));
+            let painter = p.popup.paint(w.round(), h.round(), translucent);
+            let drawn = outlines(&painter, &p.popup.ui().look.theme);
+            assert!(drawn.is_empty(), "{kind:?} {drawn:?}");
+            let radii = surface_radii(&painter);
             assert!(!radii.is_empty(), "{kind:?} {radii:?}");
             assert!(
                 radii.iter().all(|r| (*r > 0.0) == translucent),

@@ -550,7 +550,7 @@ impl Menu {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        Panel::fill(p, &theme, factor, translucent, rect);
         if self.model.split > 0 {
             for side in 0..2 {
                 let slot = self.ui.responses.get(well_id(side)).rect.scaled(factor);
@@ -560,7 +560,6 @@ impl Menu {
         p.snapshot_backdrop();
         self.ui.paint(p);
         self.paint_icons(p, factor);
-        panel.rim(p, &theme);
     }
 }
 

@@ -5,7 +5,7 @@ use glass_bench::check::{FindingKind, Screen, audit};
 use glass_bench::core::input::{Event, KeyName, Mods};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::{outlines, surface_radii};
 use launcher::matching::Searchable;
 use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -173,6 +173,9 @@ fn pinned_apps_sit_in_their_own_column_and_are_not_listed_twice() {
     assert_eq!(menu.shown(), [2, 0, 1, 3]);
     assert!(menu.pin_rect(2).right() < menu.row_rect(0).x);
     assert_eq!(menu.row_rect(2).w, 0.0);
+    let theme = menu.ui().look.theme;
+    let p = menu.paint(w as f32, h as f32, true);
+    assert!(outlines(&p, &theme).is_empty());
 }
 
 #[test]
@@ -331,7 +334,9 @@ fn the_menu_is_rounded_only_on_a_translucent_surface() {
     for scale in [1.0, 1.25] {
         for translucent in [false, true] {
             let mut r = rig(&NAMES, 8, 560, scale, None);
-            let radii = surface_radii(&r.menu.paint(r.px.0, r.px.1, translucent));
+            let p = r.menu.paint(r.px.0, r.px.1, translucent);
+            assert!(outlines(&p, &r.menu.ui().look.theme).is_empty());
+            let radii = surface_radii(&p);
             assert!(!radii.is_empty(), "{radii:?}");
             assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
         }
@@ -430,6 +435,15 @@ fn the_run_row_and_the_app_icons_are_laid_out_inside_the_surface() {
         "{icon:?}"
     );
     assert!(r.menu.row_rect(7).bottom() <= run.y);
+}
+
+#[test]
+fn the_pinned_column_the_run_row_and_the_icon_rows_have_no_outline() {
+    let mut r = runner();
+    for translucent in [false, true] {
+        let p = r.menu.paint(r.px.0, r.px.1, translucent);
+        assert!(outlines(&p, &r.menu.ui().look.theme).is_empty());
+    }
 }
 
 #[test]
