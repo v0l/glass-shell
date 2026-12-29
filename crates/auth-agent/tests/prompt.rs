@@ -11,7 +11,7 @@ use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
 use glass_shell::popup::{Content, Place, Placed};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::{outlines, surface_radii};
 
 #[derive(Default)]
 struct Helper {
@@ -305,7 +305,10 @@ fn the_prompt_is_rounded_only_on_a_translucent_surface() {
     for translucent in [false, true] {
         let mut rig = Rig::wide(1, 460);
         let (w, h) = rig.size;
-        let radii = surface_radii(&rig.prompt.paint(w as f32, h as f32, translucent));
+        let p = rig.prompt.paint(w as f32, h as f32, translucent);
+        let theme = glass_shell::theme::theme("").unwrap();
+        assert!(outlines(&p, &theme).is_empty());
+        let radii = surface_radii(&p);
         assert!(!radii.is_empty(), "{radii:?}");
         assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
     }
@@ -318,6 +321,7 @@ fn escape_closes_the_user_list_before_it_dismisses_the_prompt() {
     rig.click(user_field());
     let row = rig.prompt.ui().responses.get(user_button(2)).rect;
     assert!(row.h > 0.0 && row.bottom() <= rig.size.1 as f32, "{row:?}");
+    assert_no_outline(&mut rig);
     rig.key(KeyName::Escape);
     assert!(!rig.prompt.users_open());
     assert_eq!(rig.prompt.flow_state().outcome(), None);
@@ -339,6 +343,16 @@ fn details_open_grows_the_dialog_to_fit_what_polkit_sent() {
     assert!(rig.drawn.iter().any(|t| t.contains("canary-command --all")));
     let accept = rig.prompt.ui().responses.get(accept_button()).rect;
     assert!(accept.bottom() <= height as f32, "{accept:?} in {height}");
+    assert_no_outline(&mut rig);
+}
+
+fn assert_no_outline(rig: &mut Rig) {
+    let (w, h) = rig.size;
+    let theme = glass_shell::theme::theme("").unwrap();
+    for translucent in [false, true] {
+        let p = rig.prompt.paint(w as f32, h as f32, translucent);
+        assert!(outlines(&p, &theme).is_empty());
+    }
 }
 
 #[path = "../../shell/tests/common/probe.rs"]

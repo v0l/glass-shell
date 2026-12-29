@@ -220,6 +220,9 @@ fn a_failure_is_ringed_in_the_critical_colour() {
         painted.items.iter().any(|item| format!("{item:?}") == ring)
     };
     assert!(!ringed(&mut rig));
+    let theme = &look.theme;
+    let painted = rig.screens[0].paint(1280.0, 720.0);
+    assert!(glass_shell::theme::outlines(&painted, theme).is_empty());
     rig.enter(0, "nope");
     rig.settle();
     assert!(ringed(&mut rig));

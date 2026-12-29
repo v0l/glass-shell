@@ -9,7 +9,7 @@ use glass_bench::core::input::{Button, Event, Point};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine};
 use glass_bench::{Painter, Rect};
-use glass_shell::theme::radii_of;
+use glass_shell::theme::{outlines, radii_of};
 use notifications::center::{Action, Expiry, Note, Reason, Rules, Signal, Urgency};
 use notifications::hub::Hub;
 use notifications::view::{Sizer, View, action_id, card_id, close_id};
@@ -262,6 +262,9 @@ fn the_stack_is_rounded_only_on_a_translucent_surface() {
         );
         let mut r = rig(&hub, 380, 1.25, None);
         let p = r.view.paint(r.px.0, r.px.1, translucent);
+        let theme = glass_shell::theme::theme("").unwrap();
+        assert!(outlines(&p, &theme).is_empty());
+        assert!(p.ring_rects().is_empty(), "{:?}", p.ring_rects());
         let card = r.view.rect(card_id(r.view.shown()[0].id));
         let radii = radii_of(&p, card);
         assert!(!radii.is_empty(), "{radii:?}");

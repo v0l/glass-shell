@@ -1,6 +1,6 @@
 use glass_bench::render::Item;
 use glass_bench::{Color, Painter, Rect};
-use glass_shell::theme::{Panel, lens, named, theme, well};
+use glass_shell::theme::{Panel, lens, named, outlines, theme, well};
 
 const RING: f32 = 2.0;
 
@@ -8,8 +8,6 @@ struct Drawn {
     rect: [f32; 4],
     uv: [f32; 4],
     c0: [f32; 4],
-    c1: [f32; 4],
-    grad: [f32; 2],
     misc: [f32; 4],
     inset: bool,
 }
@@ -22,8 +20,6 @@ fn quads(p: &Painter) -> Vec<Drawn> {
                 rect: q.rect,
                 uv: q.uv,
                 c0: q.c0,
-                c1: q.c1,
-                grad: q.grad,
                 misc: q.misc,
                 inset: q.is_inset_shadow(),
             }),
@@ -32,31 +28,34 @@ fn quads(p: &Painter) -> Vec<Drawn> {
         .collect()
 }
 
-fn assert_lit_from_above(ring: &Drawn, what: &str) {
-    assert!(
-        ring.c0[3] > ring.c1[3],
-        "{what}: {} {}",
-        ring.c0[3],
-        ring.c1[3]
-    );
-    assert!(ring.grad[1] > 0.99, "{what}: {:?}", ring.grad);
+#[test]
+fn no_shared_surface_draws_an_outline() {
+    let t = theme("").unwrap();
+    let rect = Rect::new(10.0, 10.0, 200.0, 100.0);
+    for translucent in [true, false] {
+        let mut p = Painter::new(300.0, 200.0);
+        lens(&mut p, &t, 1.25, rect, 18.0, named(&t, "tint"), None);
+        Panel::fill(&mut p, &t, 1.25, translucent, rect);
+        well(&mut p, &t, 1.25, rect, 12.0);
+        assert!(quads(&p).iter().all(|q| q.misc[2] != RING));
+    }
 }
 
 #[test]
-fn lenses_and_panel_edges_are_lit_from_above() {
+fn only_focus_and_state_rings_are_not_outlines() {
     let t = theme("").unwrap();
     let rect = Rect::new(10.0, 10.0, 200.0, 100.0);
     let mut p = Painter::new(300.0, 200.0);
-    lens(&mut p, &t, 1.0, rect, 18.0, named(&t, "tint"), None);
-    let drawn = quads(&p);
-    let ring = drawn.iter().rfind(|q| q.misc[2] == RING).unwrap();
-    assert_lit_from_above(ring, "lens");
-
-    let mut p = Painter::new(300.0, 200.0);
-    let panel = Panel::fill(&mut p, &t, 1.0, true, rect);
-    p.items.clear();
-    panel.rim(&mut p, &t);
-    assert_lit_from_above(&quads(&p)[0], "panel rim");
+    p.fill(rect, 8.0, t.ink);
+    for colour in [t.accent, t.paper, named(&t, "critical")] {
+        p.ring(rect, 8.0, 2.0, colour);
+    }
+    assert!(outlines(&p, &t).is_empty());
+    p.ring(Rect::new(0.0, 0.0, 8.0, 8.0), 4.0, 1.0, t.paper.alpha(0.18));
+    assert!(outlines(&p, &t).is_empty(), "an icon stroke");
+    p.ring(rect, 8.0, 1.0, t.paper.alpha(0.18));
+    p.gradient_ring(rect, 8.0, 1.0, t.paper, t.paper.alpha(0.2), 180.0);
+    assert_eq!(outlines(&p, &t).len(), 2);
 }
 
 #[test]
@@ -68,8 +67,6 @@ fn a_well_is_sunk_by_an_inner_shadow() {
     let shade = quads.iter().find(|q| q.inset).unwrap();
     assert!(shade.c0[0] == 0.0 && shade.c0[3] > 0.0);
     assert!(shade.uv[1] > shade.rect[1], "the shadow falls from the top");
-    let lip = quads.iter().find(|q| q.misc[2] == RING).unwrap();
-    assert!(lip.c1[3] > lip.c0[3], "the lower lip catches the light");
 }
 
 fn over(top: Color, under: Color) -> Color {
