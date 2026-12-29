@@ -8,15 +8,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use glass_bench::Theme;
-use glass_bench::layer_run::{
-    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Warm,
-};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::config::NotificationSettings;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Place, Placed};
 use glass_shell::theme::{self, EDGE_GAP};
+use glasswork::Theme;
+use glasswork::layer_run::{
+    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Warm,
+};
 use notifications::bus::{self, CONTROL, NAME, PATH};
 use notifications::center::{DEFAULT_ACTION, Entry, Rules};
 use notifications::hub::{Hub, Status};

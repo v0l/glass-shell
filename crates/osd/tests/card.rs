@@ -1,8 +1,8 @@
-use glass_bench::Scale;
-use glass_bench::check::{Screen, audit};
-use glass_bench::render::TextEngine;
 use glass_shell::config::Settings;
 use glass_shell::theme::{outlines, surface_radii};
+use glasswork::Scale;
+use glasswork::check::{Screen, audit};
+use glasswork::render::TextEngine;
 use osd::card::{Level, level, paint, surface_size, words};
 use osd::state::Card;
 

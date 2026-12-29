@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions};
-use glass_bench::lock_run::{self, Ending, Options};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::logging::REVISION;
 use glass_shell::pam::Secret;
 use glass_shell::theme;
+use glasswork::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions};
+use glasswork::lock_run::{self, Ending, Options};
 use lock::auth::{self, Verdict};
 use lock::finger::{self, Finger};
 use lock::outputs;

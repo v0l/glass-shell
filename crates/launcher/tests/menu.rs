@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glass_bench::check::{FindingKind, Screen, audit};
-use glass_bench::core::input::{Event, KeyName, Mods};
-use glass_bench::layer_run::{Flow, WindowApp};
-use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::theme::{outlines, surface_radii};
+use glasswork::check::{FindingKind, Screen, audit};
+use glasswork::core::input::{Event, KeyName, Mods};
+use glasswork::layer_run::{Flow, WindowApp};
+use glasswork::render::{Item, TextEngine, TextMeasurer};
 use launcher::matching::Searchable;
 use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -89,10 +89,7 @@ impl Rig {
 
     fn point(&mut self, x: f32, y: f32) {
         self.menu
-            .input(Event::PointerMoved(glass_bench::core::input::Point {
-                x,
-                y,
-            }));
+            .input(Event::PointerMoved(glasswork::core::input::Point { x, y }));
         self.settle();
     }
 
@@ -201,8 +198,8 @@ fn pinned_rig(scale: f32) -> Rig {
 
 #[test]
 fn the_menu_closes_on_a_click_outside() {
-    use glass_bench::core::input::{Button, Event, Point};
     use glass_shell::popup::{Place, Placed};
+    use glasswork::core::input::{Button, Event, Point};
     let r = rig(&["one"], 4, 400, 1.0, None);
     let (w, h) = r.px;
     let theme = glass_shell::theme::theme("").unwrap();
@@ -224,7 +221,7 @@ fn the_menu_closes_on_a_click_outside() {
         ..r
     };
     r.settle();
-    assert_eq!(r.menu.flow(), glass_bench::layer_run::Flow::Exit);
+    assert_eq!(r.menu.flow(), glasswork::layer_run::Flow::Exit);
 }
 
 #[test]
@@ -259,14 +256,14 @@ fn text_with_no_match_or_a_held_shift_is_taken_as_typed() {
 fn a_click_takes_the_row_under_it() {
     let mut r = rig(&NAMES, 8, 560, 1.25, None);
     let row = r.menu.row_rect(3);
-    let at = glass_bench::core::input::Point {
+    let at = glasswork::core::input::Point {
         x: (row.x + row.w * 0.5) * 1.25,
         y: (row.y + row.h * 0.5) * 1.25,
     };
     r.menu.input(Event::PointerMoved(at));
     for down in [true, false] {
         r.menu.input(Event::PointerButton {
-            button: glass_bench::core::input::Button::Left,
+            button: glasswork::core::input::Button::Left,
             down,
         });
     }
@@ -508,14 +505,14 @@ fn clicking_the_run_row_runs_the_typed_command() {
     r.typed("htop");
     r.settle();
     let at = r.menu.run_rect();
-    let at = glass_bench::core::input::Point {
+    let at = glasswork::core::input::Point {
         x: at.x + at.w * 0.5,
         y: at.y + at.h * 0.5,
     };
     r.menu.input(Event::PointerMoved(at));
     for down in [true, false] {
         r.menu.input(Event::PointerButton {
-            button: glass_bench::core::input::Button::Left,
+            button: glasswork::core::input::Button::Left,
             down,
         });
         r.settle();

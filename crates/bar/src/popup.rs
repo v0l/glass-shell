@@ -2,19 +2,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use glass_bench::core::input::{Event, KeyName};
-use glass_bench::core::nav::NavStack;
-use glass_bench::core::text_focus::KeyboardHint;
-use glass_bench::layer_run::Warm;
-use glass_bench::layer_run::{
-    Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
-};
-use glass_bench::ui::effects::Tone;
-use glass_bench::ui::icons::Icon;
-use glass_bench::widgets::{
-    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
-};
-use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::{self, scale};
 use glass_shell::audio::Target as Sound;
 use glass_shell::config::BarSettings;
@@ -24,6 +11,19 @@ use glass_shell::theme::size::{
     VALUE_DP, WELL_GAP_DP,
 };
 use glass_shell::theme::{self, Panel};
+use glasswork::core::input::{Event, KeyName};
+use glasswork::core::nav::NavStack;
+use glasswork::core::text_focus::KeyboardHint;
+use glasswork::layer_run::Warm;
+use glasswork::layer_run::{
+    Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
+};
+use glasswork::ui::effects::Tone;
+use glasswork::ui::icons::Icon;
+use glasswork::widgets::{
+    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
+};
+use glasswork::{Painter, Rect, Renderer, Scale};
 use jiff::civil::Date;
 
 use crate::command::{Command, Runner, spawn_program};

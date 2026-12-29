@@ -2,19 +2,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glass_bench::core::input::{Event, KeyName};
-use glass_bench::core::keymap::{Dispatch, KeyMap, Mode};
-use glass_bench::core::nav::NavStack;
-use glass_bench::core::text_field::TextField;
-use glass_bench::core::text_focus::KeyboardHint;
-use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
-use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
 use glass_shell::clock::{clock_text, clock_wait_ms};
 use glass_shell::config::LockSettings;
 use glass_shell::pam::{Secret, secret_field};
 use glass_shell::theme::{self, Panel, size::LOCK_CARD_DP};
+use glasswork::core::input::{Event, KeyName};
+use glasswork::core::keymap::{Dispatch, KeyMap, Mode};
+use glasswork::core::nav::NavStack;
+use glasswork::core::text_field::TextField;
+use glasswork::core::text_focus::KeyboardHint;
+use glasswork::layer_run::{Flow as Run, WindowApp};
+use glasswork::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
+use glasswork::{Painter, Rect, Renderer};
 use jiff::Zoned;
 
 use crate::auth::{Check, Verdict};
@@ -348,7 +348,7 @@ impl WindowApp for Screen {
         self.paint(width, height)
     }
 
-    fn after(&mut self, _: &mut Renderer, _: glass_bench::window::FrameTimes) {
+    fn after(&mut self, _: &mut Renderer, _: glasswork::window::FrameTimes) {
         if !self.drawn {
             self.drawn = true;
             self.core.borrow_mut().drew();

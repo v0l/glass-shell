@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use glass_bench::Scale;
+use glasswork::Scale;
 
 use crate::config::{Settings, Store, parse_value};
 use crate::logging::{Log, REVISION};

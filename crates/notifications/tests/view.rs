@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use glass_bench::check::{FindingKind, Screen, audit};
-use glass_bench::core::input::{Button, Event, Point};
-use glass_bench::layer_run::{Flow, WindowApp};
-use glass_bench::render::{Item, TextEngine};
-use glass_bench::{Painter, Rect};
 use glass_shell::theme::{outlines, radii_of};
+use glasswork::check::{FindingKind, Screen, audit};
+use glasswork::core::input::{Button, Event, Point};
+use glasswork::layer_run::{Flow, WindowApp};
+use glasswork::render::{Item, TextEngine};
+use glasswork::{Painter, Rect};
 use notifications::center::{Action, Expiry, Note, Reason, Rules, Signal, Urgency};
 use notifications::hub::Hub;
 use notifications::view::{Sizer, View, action_id, card_id, close_id};

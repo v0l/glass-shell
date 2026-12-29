@@ -5,7 +5,7 @@ version.workspace = true
 
 [dependencies]
 glass-shell = { path = "../shell" }
-glass_bench.workspace = true
+glasswork.workspace = true
 anyhow.workspace = true
 log.workspace = true
 serde.workspace = true
@@ -17,5 +17,5 @@ nucleo-matcher = "0.3"
 which = "8"
 
 [dev-dependencies]
-glass_bench = { workspace = true, features = ["check"] }
+glasswork = { workspace = true, features = ["check"] }
 tempfile = "3"

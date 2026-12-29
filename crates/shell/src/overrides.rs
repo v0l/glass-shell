@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, bail};
-use glass_bench::{Color, Theme};
+use glasswork::{Color, Theme};
 
 const RETIRED_SECTIONS: [&str; 5] = ["name", "panel", "list_row", "text_input", "tokens"];
 const RETIRED_COLORS: [&str; 8] = [

@@ -9,12 +9,12 @@ use auth_agent::flow::{Flow, Note, Outcome, Request, Secret, Start, User};
 use auth_agent::helper;
 use auth_agent::prompt::{Prompt, surface_size};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, config, or_software, out, out_json};
 use glass_shell::logging::REVISION;
 use glass_shell::pam::{self, Stack};
 use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme::{self, size::WINDOW_SCRIM};
+use glasswork::layer_run::{self, KeyboardInteractivity, Layer, LayerOptions, Options, Warm};
 
 const PAM_SERVICE: &str = "polkit-1";
 

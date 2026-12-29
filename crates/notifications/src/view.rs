@@ -2,18 +2,18 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glass_bench::core::input::{Button, Event, Point};
-use glass_bench::core::nav::NavStack;
-use glass_bench::layer_run::{Flow, WindowApp};
-use glass_bench::render::{FontSet, TextEngine};
-use glass_bench::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
-use glass_bench::ui::look::Surface;
-use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
-use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{CARD_CLOSE_DP, CARD_STRIPE_DP};
 use glass_shell::theme::{self, HOVER_ALPHA, Panel};
+use glasswork::core::input::{Button, Event, Point};
+use glasswork::core::nav::NavStack;
+use glasswork::layer_run::{Flow, WindowApp};
+use glasswork::render::{FontSet, TextEngine};
+use glasswork::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
+use glasswork::ui::look::Surface;
+use glasswork::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
+use glasswork::{Painter, Rect, Renderer, Scale};
 
 use crate::center::{DEFAULT_ACTION, Entry, Reason, Urgency};
 use crate::hub::{Hub, Wake};

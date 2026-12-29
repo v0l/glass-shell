@@ -1,7 +1,7 @@
-use glass_bench::core::input::Point;
-use glass_bench::ui::look::Surface;
-use glass_bench::widgets::Id;
-use glass_bench::widgets::tree::{Kind, Node};
+use glasswork::core::input::Point;
+use glasswork::ui::look::Surface;
+use glasswork::widgets::Id;
+use glasswork::widgets::tree::{Kind, Node};
 
 fn target(n: &Node) -> bool {
     n.focusable() || n.surface == Some(Surface::Row)

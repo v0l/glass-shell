@@ -5,7 +5,7 @@ version.workspace = true
 
 [dependencies]
 glass-shell = { path = "../shell" }
-glass_bench.workspace = true
+glasswork.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true
@@ -30,7 +30,7 @@ notifications = { version = "0.1.0", path = "../notifications" }
 
 [dev-dependencies]
 image.workspace = true
-glass_bench = { workspace = true, features = ["check"] }
+glasswork = { workspace = true, features = ["check"] }
 ksni = "0.3"
 tempfile = "3"
 tokio = { version = "1", features = ["macros"] }

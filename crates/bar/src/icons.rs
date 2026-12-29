@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use glass_bench::ui::icons::Icon;
 pub use glass_shell::icons::{Bitmap, find_file, from_file};
+use glasswork::ui::icons::Icon;
 
 use crate::tray::{Art, Pixmap};
 

@@ -1,6 +1,6 @@
-use glass_bench::render::Item;
-use glass_bench::{Color, Painter, Rect};
 use glass_shell::theme::{Panel, lens, named, outlines, theme, well};
+use glasswork::render::Item;
+use glasswork::{Color, Painter, Rect};
 
 const RING: f32 = 2.0;
 

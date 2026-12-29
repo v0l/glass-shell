@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use glass_bench::core::text_field::TextField;
+use glasswork::core::text_field::TextField;
 use zeroize::Zeroizing;
 
 pub type Secret = Zeroizing<String>;

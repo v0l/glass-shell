@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
-use glass_bench::core::input::Event;
-use glass_bench::layer_run::WindowApp;
-use glass_bench::render::{TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
+use glasswork::core::input::Event;
+use glasswork::layer_run::WindowApp;
+use glasswork::render::{TextEngine, TextMeasurer};
 use launcher::matching::Searchable;
 use launcher::menu::{Menu, Row, Words, surface_size};
 
@@ -37,7 +37,7 @@ fn text_on_screen_never_reaches_the_log_even_at_trace() {
     let mut draw = |menu: &mut Menu| {
         menu.step(&mut engine, 0.1);
         for item in menu.paint(width as f32, height as f32, false).items {
-            if let glass_bench::render::Item::Text(t) = item {
+            if let glasswork::render::Item::Text(t) = item {
                 engine.measure_text(&t.text, &t.style);
             }
         }

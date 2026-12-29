@@ -1,16 +1,5 @@
 use std::sync::Arc;
 
-use glass_bench::core::input::{Event, KeyName};
-use glass_bench::core::keymap::{Dispatch, KeyMap, Mode};
-use glass_bench::core::nav::NavStack;
-use glass_bench::core::text_focus::KeyboardHint;
-use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::render::{FontSet, TextEngine};
-use glass_bench::ui::icons::{Icon, icon_fit};
-use glass_bench::widgets::{
-    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
-};
-use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
 use glass_shell::pam::{plain_field, secret_field};
 use glass_shell::popup::Content;
@@ -19,6 +8,17 @@ use glass_shell::theme::size::{
     WINDOW_NOTE_DP,
 };
 use glass_shell::theme::{self, Panel};
+use glasswork::core::input::{Event, KeyName};
+use glasswork::core::keymap::{Dispatch, KeyMap, Mode};
+use glasswork::core::nav::NavStack;
+use glasswork::core::text_focus::KeyboardHint;
+use glasswork::layer_run::{Flow as Run, WindowApp};
+use glasswork::render::{FontSet, TextEngine};
+use glasswork::ui::icons::{Icon, icon_fit};
+use glasswork::widgets::{
+    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
+};
+use glasswork::{Painter, Rect, Renderer};
 
 use crate::flow::{Flow, Note, Request, Secret};
 

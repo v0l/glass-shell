@@ -7,15 +7,15 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{
-    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Options, Warm,
-};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::icons;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme;
 use glass_shell::theme::size::{PALETTE_DP, ROW_ICON_DP};
+use glasswork::layer_run::{
+    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Options, Warm,
+};
 use launcher::apps::{App, Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, run_command, terminal};
 use launcher::matching::{Searchable, rank};

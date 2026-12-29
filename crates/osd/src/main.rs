@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
-use glass_bench::Theme;
-use glass_bench::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::bar;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Place, Placed};
 use glass_shell::theme;
+use glasswork::Theme;
+use glasswork::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options, Warm};
 use osd::backlight::{self, Plan};
 use osd::card::{Overlay, surface_size, words};
 use osd::hub::Hub;

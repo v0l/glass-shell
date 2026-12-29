@@ -2,12 +2,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use glass_bench::core::input::{Event, KeyName, Mods, Point};
-use glass_bench::layer_run::{
+use glasswork::core::input::{Event, KeyName, Mods, Point};
+use glasswork::layer_run::{
     self, Anchor, Finished, Flow, LayerOptions, Margins, Options, OutputDesc, Warm, WindowApp, Zone,
 };
-use glass_bench::render::FontSet;
-use glass_bench::{Painter, Rect, Renderer, Theme};
+use glasswork::render::FontSet;
+use glasswork::{Painter, Rect, Renderer, Theme};
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -143,8 +143,8 @@ impl Place {
 pub struct Placed<A> {
     pub app: A,
     place: Place,
-    backdrop: glass_bench::Color,
-    shade: glass_bench::Color,
+    backdrop: glasswork::Color,
+    shade: glasswork::Color,
     surface: (u32, u32),
     factor: f64,
     opaque: bool,
@@ -223,7 +223,7 @@ impl<A: Content> WindowApp for Placed<A> {
         let whole = Rect::new(0.0, 0.0, width, height);
         match self.place {
             Place::Centred { scrim, .. } if !self.opaque => {
-                p.fill(whole, 0.0, glass_bench::Color::BLACK.alpha(scrim));
+                p.fill(whole, 0.0, glasswork::Color::BLACK.alpha(scrim));
             }
             Place::Inset(_) if !self.opaque => {}
             Place::Centred { .. } => p.fill(whole, 0.0, self.shade),
@@ -373,7 +373,7 @@ pub fn run<A: Content + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glass_bench::core::input::TouchPhase;
+    use glasswork::core::input::TouchPhase;
     use std::path::Path;
 
     struct Seen(Vec<(f32, f32)>);

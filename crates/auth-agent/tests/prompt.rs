@@ -6,12 +6,12 @@ use auth_agent::flow::{
 use auth_agent::prompt::{
     Prompt, accept_button, cancel_button, details_button, surface_size, user_button, user_field,
 };
-use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
-use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
 use glass_shell::popup::{Place, Placed};
 use glass_shell::theme::{outlines, surface_radii};
+use glasswork::core::input::{Button, Event, KeyName, Mods, Point};
+use glasswork::layer_run::{Flow as Run, WindowApp};
+use glasswork::render::{Item, TextEngine, TextMeasurer};
 
 #[derive(Default)]
 struct Helper {
@@ -140,7 +140,7 @@ impl Rig {
         self.draw();
     }
 
-    fn click(&mut self, id: glass_bench::widgets::Id) {
+    fn click(&mut self, id: glasswork::widgets::Id) {
         let (x, y) = self.prompt.ui().responses.get(id).rect.center();
         self.prompt.input(Event::PointerMoved(Point { x, y }));
         self.draw();

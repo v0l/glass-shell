@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/glass_bench). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon), `osd` (the overlay for volume, microphone mute and brightness) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
+A desktop shell for Hyprland, in Rust on [glasswork](https://github.com/v0l/glasswork). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon), `osd` (the overlay for volume, microphone mute and brightness) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
 
 ## Build and install
 

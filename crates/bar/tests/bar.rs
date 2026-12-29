@@ -20,16 +20,16 @@ use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
 use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use clap::ValueEnum;
-use glass_bench::check::{FindingKind, Screen, audit};
-use glass_bench::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
-use glass_bench::layer_run::{Flow as Run, WindowApp};
-use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::clock::clock_wait_ms;
 use glass_shell::config::BarSettings;
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
 use glass_shell::theme::size::BEAD_MIN_TOP_DP;
 use glass_shell::theme::{outlines, surface_radii};
+use glasswork::check::{FindingKind, Screen, audit};
+use glasswork::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
+use glasswork::layer_run::{Flow as Run, WindowApp};
+use glasswork::render::{Item, TextEngine, TextMeasurer};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
 
@@ -692,7 +692,7 @@ impl Panel {
         self.settle();
     }
 
-    fn click(&mut self, id: glass_bench::widgets::Id) {
+    fn click(&mut self, id: glasswork::widgets::Id) {
         let r = self.popup.rect(id);
         assert!(r.w > 0.0, "{id:?} is not in the panel");
         self.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0);

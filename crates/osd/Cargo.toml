@@ -5,7 +5,7 @@ version.workspace = true
 
 [dependencies]
 glass-shell = { path = "../shell" }
-glass_bench.workspace = true
+glasswork.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 log.workspace = true
@@ -16,5 +16,5 @@ kobject-uevent = "0.2"
 libc = "0.2"
 
 [dev-dependencies]
-glass_bench = { workspace = true, features = ["check"] }
+glasswork = { workspace = true, features = ["check"] }
 tempfile = "3"

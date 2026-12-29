@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use glass_bench_svg::{SvgColor, SvgImage};
+use glasswork_svg::{SvgColor, SvgImage};
 
 #[derive(Debug, PartialEq)]
 pub struct Bitmap {

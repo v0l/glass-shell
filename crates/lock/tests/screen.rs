@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use glass_bench::Painter;
-use glass_bench::core::input::{Event, KeyName, Mods, Point};
-use glass_bench::layer_run::{Flow, WindowApp};
-use glass_bench::render::TextEngine;
 use glass_shell::config::LockSettings;
 use glass_shell::pam::Secret;
 use glass_shell::theme::{hairline, radii_of};
+use glasswork::Painter;
+use glasswork::core::input::{Event, KeyName, Mods, Point};
+use glasswork::layer_run::{Flow, WindowApp};
+use glasswork::render::TextEngine;
 use lock::auth::{Check, Verdict};
 use lock::finger::Finger;
 use lock::screen::{Core, Inbox, Message, Screen, Shared, State, card};
@@ -201,7 +201,7 @@ fn only_a_matching_finger_unlocks() {
     assert_eq!(rig.state(), State::Open);
 }
 
-fn surface_radii_of(painted: &Painter, rect: glass_bench::Rect) -> f32 {
+fn surface_radii_of(painted: &Painter, rect: glasswork::Rect) -> f32 {
     radii_of(painted, rect)[0]
 }
 
