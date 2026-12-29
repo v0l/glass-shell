@@ -342,6 +342,35 @@ fn details_open_grows_the_dialog_to_fit_what_polkit_sent() {
 }
 
 #[test]
+fn a_hovered_button_stays_see_through_so_its_label_reads() {
+    let mut rig = Rig::new(2);
+    rig.ask(false);
+    let at = rig.prompt.ui().responses.get(user_field()).rect;
+    let (x, y) = at.center();
+    rig.prompt.input(Event::PointerMoved(Point { x, y }));
+    for _ in 0..30 {
+        rig.draw();
+    }
+    let (w, h) = rig.size;
+    let solid: Vec<_> = rig
+        .prompt
+        .paint(w as f32, h as f32, false)
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Quad(q, _) => Some(q),
+            _ => None,
+        })
+        .filter(|q| {
+            let [r, _, b, a] = q.c0;
+            q.rect == [at.x, at.y, at.w, at.h] && a > 0.5 && r > 0.5 && b > 0.5
+        })
+        .map(|q| q.c0)
+        .collect();
+    assert!(solid.is_empty(), "{solid:?}");
+}
+
+#[test]
 fn every_control_fits_inside_the_surface() {
     for (users, width) in [(1, 460), (3, 460), (7, 460), (1, 374), (3, 374), (7, 374)] {
         let mut rig = Rig::wide(users, width);

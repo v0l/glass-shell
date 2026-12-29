@@ -195,6 +195,7 @@ impl Model {
             t.menu_column(MenuMark::None);
             t.label(&self.words.empty).dim().flex(1.0).wrap_lines(1);
             t.end();
+            t.spacer().flex(1.0);
         } else if split == 0 {
             self.all(t, q, m, width, 0);
         } else {
@@ -420,7 +421,14 @@ impl Menu {
                     let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
                     p.image(texture, area, 0.0, whole, Color::WHITE);
                 }
-                None => icon_fit(p, area, Icon::Grid, self.ui.look.theme.paper.alpha(0.5)),
+                None => {
+                    let theme = &self.ui.look.theme;
+                    let ink = match self.selected() == Some(item) {
+                        true => theme.on_accent,
+                        false => theme.paper,
+                    };
+                    icon_fit(p, area, Icon::Grid, ink.alpha(0.5));
+                }
             }
         }
     }

@@ -36,6 +36,27 @@ fn entry(root: &Path, name: &str, body: &str) {
 }
 
 #[test]
+fn run_takes_a_command_line_and_never_logs_it() {
+    let root = tempfile::tempdir().unwrap();
+    let marker = root.path().join("canary-marker");
+    let ran = run(
+        root.path(),
+        &["run", &format!("touch {}", marker.display())],
+        "",
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    for _ in 0..200 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(marker.exists());
+    assert!(!String::from_utf8_lossy(&ran.stderr).contains("canary-marker"));
+    assert!(!run(root.path(), &["run", "  "], "").status.success());
+}
+
+#[test]
 fn list_filter_and_launch_work_without_a_window() {
     let root = tempfile::tempdir().unwrap();
     let marker = root.path().join("marker");

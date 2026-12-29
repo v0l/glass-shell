@@ -253,24 +253,7 @@ fn lenses() -> Theme {
     t.paper = Color::WHITE;
     t.accent = Color::hex(0xffd68c);
     t.on_accent = Color::hex(0x211503);
-    for (name, rgb, alpha) in [
-        ("tint", 0x0a1c22, 0.82),
-        ("sheen", 0xffffff, 0.05),
-        ("rim", 0xffffff, 0.6),
-        ("edge", 0xffffff, 0.18),
-        ("line", 0xffffff, 0.14),
-        ("well", 0x000000, 0.26),
-        ("shade", 0x000000, 0.35),
-        ("bar", 0x000000, 0.28),
-        ("control", 0x000000, 0.26),
-        ("control_edge", 0x4a6066, 1.0),
-        ("control_hover", 0xffffff, 0.12),
-        ("muted", 0xd9ebe9, 1.0),
-        ("critical", 0xffc0ad, 1.0),
-        ("data1", 0x8fe6ff, 1.0),
-        ("data2", 0xffd08a, 1.0),
-        ("data3", 0xa5f0a0, 1.0),
-    ] {
+    for (name, rgb, alpha) in SWATCHES {
         t.palette.set(name, Color::hex(rgb).alpha(alpha));
     }
 
@@ -335,6 +318,25 @@ fn lenses() -> Theme {
     t
 }
 
+const SWATCHES: [(&str, u32, f32); 16] = [
+    ("tint", 0x0a1c22, 0.82),
+    ("sheen", 0xffffff, 0.05),
+    ("rim", 0xffffff, 0.6),
+    ("edge", 0xffffff, 0.18),
+    ("line", 0xffffff, 0.14),
+    ("well", 0x000000, 0.26),
+    ("shade", 0x000000, 0.35),
+    ("bar", 0x000000, 0.28),
+    ("control", 0x000000, 0.26),
+    ("control_edge", 0x4a6066, 1.0),
+    ("control_hover", 0xffffff, 0.12),
+    ("muted", 0xd9ebe9, 1.0),
+    ("critical", 0xffc0ad, 1.0),
+    ("data1", 0x8fe6ff, 1.0),
+    ("data2", 0xffd08a, 1.0),
+    ("data3", 0xa5f0a0, 1.0),
+];
+
 fn fill(tone: Tone, a: f32) -> Stack {
     Stack::new().with(Fx::Fill { tone, a })
 }
@@ -356,19 +358,20 @@ fn ringed(stack: Stack) -> Stack {
     lined(stack, Tone::Accent, FOCUS_DP)
 }
 
+fn swatch_fill(name: &'static str) -> Stack {
+    let alpha = SWATCHES.iter().find(|s| s.0 == name).map_or(1.0, |s| s.2);
+    fill(Tone::Named(name), alpha)
+}
+
 fn control(fill_name: &'static str, edge: &'static str) -> Stack {
-    bordered(fill(Tone::Named(fill_name), 1.0), Tone::Named(edge))
+    bordered(swatch_fill(fill_name), Tone::Named(edge))
 }
 
 pub fn button_style() -> SurfaceStyle {
     let rest = control("control", "control_edge");
     SurfaceStyle::new(rest)
         .hover(control("control_hover", "control_edge"))
-        .focus(lined(
-            fill(Tone::Named("control"), 1.0),
-            Tone::Accent,
-            FOCUS_DP,
-        ))
+        .focus(lined(swatch_fill("control"), Tone::Accent, FOCUS_DP))
         .pointer_focus(rest)
         .pressed(control("control_hover", "control_edge"))
 }
@@ -423,7 +426,7 @@ pub fn look(overrides: &str) -> Result<Look> {
     );
     look.set(
         Surface::Field,
-        SurfaceStyle::new(field).focus(ringed(fill(Tone::Named("control"), 1.0))),
+        SurfaceStyle::new(field).focus(ringed(swatch_fill("control"))),
     );
     look.set(
         Surface::Row,

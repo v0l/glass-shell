@@ -7,7 +7,7 @@ use glass_bench::core::text_field::TextField;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{FontSet, TextEngine};
-use glass_bench::ui::icons::icon_fit;
+use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{
     Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
@@ -27,8 +27,9 @@ const MESSAGE_LINES: usize = 3;
 const DETAIL_LINES: usize = 2;
 const NOTE_LINES: usize = 2;
 const VALUE_LINES: usize = 6;
-const CLOSED: &str = "\u{25b8}";
-const OPEN: &str = "\u{25be}";
+const CLOSED: &str = "M8 5L18 12L8 19Z";
+const OPEN: &str = "M5 8H19L12 18Z";
+const ARROW_DP: f32 = 10.0;
 const TITLE: &str = "Authentication required";
 const LOCK: &str = "M12 1C15.500 1 18 3.500 18 7V10H21V23H3V10H6V7C6 3.500 8.500 1 12 1Z M12 4C10.300 4 9 5.300 9 7V10H15V7C15 5.300 13.700 4 12 4Z";
 
@@ -88,6 +89,17 @@ fn user_list() -> Id {
 
 pub fn details_button() -> Id {
     Id::new("details")
+}
+
+fn arrow_slot() -> Id {
+    Id::new("arrow")
+}
+
+fn arrow(open: bool) -> Option<Icon> {
+    match open {
+        true => theme::custom_icon("glass-shell.open", OPEN),
+        false => theme::custom_icon("glass-shell.closed", CLOSED),
+    }
 }
 
 fn detail_id(at: usize) -> Id {
@@ -195,7 +207,7 @@ fn screen(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
     t.label("User").w(LABEL_DP).wrap_lines(1);
     if request.users.len() > 1 {
         let name = &request.users[shown.selected].name;
-        t.button(user_field(), &format!("{name}  {OPEN}"))
+        t.button(user_field(), name)
             .flex(1.0)
             .effects(theme::button_style());
     } else {
@@ -246,10 +258,13 @@ fn disclosure(shown: &Shown, t: &mut Tree) {
     let request = shown.request;
     let open = shown.view.details;
     let title = match open {
-        true => format!("{OPEN} Details"),
-        false => format!("{CLOSED} Details: {}", request.action),
+        true => "Details".into(),
+        false => format!("Details: {}", request.action),
     };
-    t.list_row(details_button()).gap(Space::Xs);
+    t.list_row(details_button())
+        .gap(Space::Xs)
+        .align(Align::Center);
+    t.custom(arrow_slot(), ARROW_DP, ARROW_DP);
     t.label(&title)
         .role(Role::Caption)
         .dim()
@@ -266,7 +281,8 @@ fn disclosure(shown: &Shown, t: &mut Tree) {
         .map(|(k, v)| (k.as_str(), v.as_str()));
     for (at, (key, value)) in std::iter::once(action).chain(pairs).enumerate() {
         t.row().id(detail_id(at)).gap(Space::Sm).align(Align::Start);
-        t.label(key)
+        let label = key.replace('_', " ");
+        t.label(&label)
             .role(Role::Caption)
             .dim()
             .w(LABEL_DP)
@@ -490,6 +506,27 @@ impl Prompt {
         theme::well(p, &theme, factor, seal, theme.radii.card * factor);
         p.snapshot_backdrop();
         self.ui.paint(p);
+        let drawn = |id| self.ui.responses.get(id).rect;
+        if let Some(icon) = arrow(self.view.details) {
+            let ink = match self.ui.responses.get(details_button()).hovered {
+                true => theme.on_accent,
+                false => theme.paper,
+            };
+            icon_fit(p, drawn(arrow_slot()).scaled(factor), icon, ink);
+        }
+        let field = drawn(user_field());
+        if field.w > 0.0
+            && let Some(icon) = arrow(true)
+        {
+            let inset = (field.h - ARROW_DP) * 0.5;
+            let at = Rect::new(
+                field.right() - inset - ARROW_DP,
+                field.y + inset,
+                ARROW_DP,
+                ARROW_DP,
+            );
+            icon_fit(p, at.scaled(factor), icon, theme.paper);
+        }
         let slot = self.ui.responses.get(lock_slot()).rect.scaled(factor);
         if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
             icon_fit(p, slot, lock, theme.paper);
