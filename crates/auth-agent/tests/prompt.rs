@@ -9,7 +9,7 @@ use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
 use glass_shell::popup::{Place, Placed};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::{outlines, surface_radii};
 
 #[derive(Default)]
 struct Helper {
@@ -296,7 +296,10 @@ fn the_prompt_is_rounded_only_on_a_translucent_surface() {
     for translucent in [false, true] {
         let mut rig = Rig::wide(1, 460);
         let (w, h) = rig.size;
-        let radii = surface_radii(&rig.prompt.paint(w as f32, h as f32, translucent));
+        let p = rig.prompt.paint(w as f32, h as f32, translucent);
+        let theme = glass_shell::theme::theme("").unwrap();
+        assert!(outlines(&p, &theme).is_empty());
+        let radii = surface_radii(&p);
         assert!(!radii.is_empty(), "{radii:?}");
         assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
     }

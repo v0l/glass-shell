@@ -322,7 +322,6 @@ impl Screen {
         std::mem::swap(self.ui.field_mut(field()), &mut core.entry);
         self.ui.paint(&mut p);
         std::mem::swap(self.ui.field_mut(field()), &mut core.entry);
-        panel.rim(&mut p, &theme);
         if matches!(core.state, State::Failed(_)) {
             panel.ring(&mut p, theme::named(&theme, "critical"));
         }

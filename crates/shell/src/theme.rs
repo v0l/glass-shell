@@ -12,6 +12,7 @@ use glass_bench::{Color, Painter, Rect, Theme};
 pub mod size {
     pub const BEAD_DP: f32 = 24.0;
     pub const BEAD_TOP_DP: f32 = 4.0;
+    pub const BEAD_MIN_TOP_DP: f32 = 3.0;
     pub const BEAD_GAP_DP: f32 = 3.0;
     pub const BAR_SIDE_DP: f32 = 4.0;
     pub const PANE_GAP_DP: f32 = 6.0;
@@ -50,7 +51,6 @@ const HAIRLINE_DP: f32 = 1.0;
 const SHEEN_DP: f32 = 46.0;
 const FOCUS_DP: f32 = 2.0;
 const TRACK_ALPHA: f32 = 0.22;
-const LIT_FROM_ABOVE_DEG: f32 = 180.0;
 const WELL_SHADOW_DP: f32 = 4.0;
 const WELL_SHADOW_DY_DP: f32 = 1.0;
 
@@ -148,18 +148,6 @@ pub fn lens(
         ..rect
     };
     p.gradient(lit, radius, sheen, sheen.alpha(0.0), 90.0);
-    rim(p, theme, factor, rect, radius);
-}
-
-fn rim(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {
-    p.gradient_ring(
-        rect,
-        radius,
-        hairline(factor),
-        named(theme, "rim"),
-        named(theme, "edge"),
-        LIT_FROM_ABOVE_DEG,
-    );
 }
 
 pub fn well(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {
@@ -171,15 +159,6 @@ pub fn well(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32
         named(theme, "shade"),
         (0.0, WELL_SHADOW_DY_DP * factor),
         0.0,
-    );
-    let lip = named(theme, "line");
-    p.gradient_ring(
-        rect,
-        radius,
-        hairline(factor),
-        lip.alpha(0.0),
-        lip,
-        LIT_FROM_ABOVE_DEG,
     );
 }
 
@@ -216,10 +195,6 @@ impl Panel {
         p.pop_clip();
     }
 
-    pub fn rim(&self, p: &mut Painter, theme: &Theme) {
-        rim(p, theme, self.factor, self.rect, self.radius);
-    }
-
     pub fn ring(&self, p: &mut Painter, color: Color) {
         p.ring(self.rect, self.radius, hairline(self.factor), color);
     }
@@ -235,6 +210,42 @@ pub fn radii_of(p: &Painter, rect: Rect) -> Vec<f32> {
         .iter()
         .filter_map(|item| match item {
             Item::Quad(quad, _) if quad.rect == whole => Some(quad.misc[0]),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn outlines(p: &Painter, theme: &Theme) -> Vec<Rect> {
+    let mut probe = Painter::new(p.width, p.height);
+    for color in [theme.accent, theme.paper, named(theme, "critical")] {
+        probe.ring(Rect::new(0.0, 0.0, 1.0, 1.0), 0.0, 1.0, color);
+    }
+    let allowed: Vec<(f32, [f32; 4])> = probe
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Quad(q, _) => Some((q.misc[2], q.c0)),
+            _ => None,
+        })
+        .collect();
+    let ring = allowed.first().map(|(kind, _)| *kind);
+    let surface = |rect: [f32; 4]| {
+        p.items.iter().any(
+            |item| matches!(item, Item::Quad(q, _) if q.rect == rect && Some(q.misc[2]) != ring),
+        )
+    };
+    p.items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Quad(q, _)
+                if Some(q.misc[2]) == ring
+                    && surface(q.rect)
+                    && q.c0[3].max(q.c1[3]) > 0.0
+                    && !(q.c0 == q.c1 && allowed.iter().any(|(_, c)| *c == q.c0)) =>
+            {
+                let [x, y, w, h] = q.rect;
+                Some(Rect::new(x, y, w, h))
+            }
             _ => None,
         })
         .collect()
@@ -256,14 +267,10 @@ fn lenses() -> Theme {
     for (name, rgb, alpha) in [
         ("tint", 0x0a1c22, 0.82),
         ("sheen", 0xffffff, 0.05),
-        ("rim", 0xffffff, 0.6),
-        ("edge", 0xffffff, 0.18),
-        ("line", 0xffffff, 0.14),
         ("well", 0x000000, 0.26),
         ("shade", 0x000000, 0.35),
         ("bar", 0x000000, 0.28),
         ("control", 0x000000, 0.26),
-        ("control_edge", 0x4a6066, 1.0),
         ("control_hover", 0xffffff, 0.12),
         ("muted", 0xd9ebe9, 1.0),
         ("critical", 0xffc0ad, 1.0),
@@ -348,29 +355,25 @@ fn lined(stack: Stack, tone: Tone, w: f32) -> Stack {
     })
 }
 
-fn bordered(stack: Stack, tone: Tone) -> Stack {
-    lined(stack, tone, HAIRLINE_DP)
-}
-
 fn ringed(stack: Stack) -> Stack {
     lined(stack, Tone::Accent, FOCUS_DP)
 }
 
-fn control(fill_name: &'static str, edge: &'static str) -> Stack {
-    bordered(fill(Tone::Named(fill_name), 1.0), Tone::Named(edge))
+fn control(fill_name: &'static str) -> Stack {
+    fill(Tone::Named(fill_name), 1.0)
 }
 
 pub fn button_style() -> SurfaceStyle {
-    let rest = control("control", "control_edge");
+    let rest = control("control");
     SurfaceStyle::new(rest)
-        .hover(control("control_hover", "control_edge"))
+        .hover(control("control_hover"))
         .focus(lined(
             fill(Tone::Named("control"), 1.0),
             Tone::Accent,
             FOCUS_DP,
         ))
         .pointer_focus(rest)
-        .pressed(control("control_hover", "control_edge"))
+        .pressed(control("control_hover"))
 }
 
 pub fn primary_style() -> SurfaceStyle {
@@ -414,7 +417,7 @@ pub fn pointer_look(overrides: &str) -> Result<Look> {
 pub fn look(overrides: &str) -> Result<Look> {
     let mut look = Look::from_theme(theme(overrides)?);
     let picked = fill(Tone::Accent, 1.0);
-    let field = control("control", "control_edge");
+    let field = control("control");
     look.set(
         Surface::Pill,
         SurfaceStyle::new(Stack::new())

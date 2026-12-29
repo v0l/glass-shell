@@ -2,7 +2,16 @@ use anyhow::{Result, anyhow, bail};
 use glass_bench::{Color, Theme};
 
 const RETIRED_SECTIONS: [&str; 5] = ["name", "panel", "list_row", "text_input", "tokens"];
-const RETIRED_COLORS: [&str; 4] = ["bar_edge", "window", "titlebar", "titlebar_edge"];
+const RETIRED_COLORS: [&str; 8] = [
+    "bar_edge",
+    "window",
+    "titlebar",
+    "titlebar_edge",
+    "rim",
+    "edge",
+    "line",
+    "control_edge",
+];
 
 pub fn apply(theme: &mut Theme, text: &str) -> Result<()> {
     let table: toml::Table = toml::from_str(text)?;

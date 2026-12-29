@@ -352,7 +352,7 @@ impl Prompt {
         let theme = self.ui.look.theme;
         let factor = self.ui.scale.factor;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        Panel::fill(p, &theme, factor, translucent, rect);
         let seal = self.ui.responses.get(seal_id()).rect.scaled(factor);
         theme::well(p, &theme, factor, seal, theme.radii.card * factor);
         p.snapshot_backdrop();
@@ -361,7 +361,6 @@ impl Prompt {
         if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
             icon_fit(p, slot, lock, theme.paper);
         }
-        panel.rim(p, &theme);
     }
 }
 

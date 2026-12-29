@@ -547,7 +547,7 @@ impl Popup {
         let theme = self.ui.look.theme;
         let factor = self.ui.scale.factor;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        Panel::fill(p, &theme, factor, translucent, rect);
         for (at, line) in self.shown.iter().enumerate() {
             let wells: Vec<Id> = match line {
                 Line::Tiles(tiles) => (0..tiles.len()).map(|i| tile_id(at, i)).collect(),
@@ -562,7 +562,6 @@ impl Popup {
         }
         p.snapshot_backdrop();
         self.ui.paint(p);
-        panel.rim(p, &theme);
     }
 }
 

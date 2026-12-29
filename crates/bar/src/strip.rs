@@ -13,7 +13,7 @@ use glass_shell::audio::Target;
 use glass_shell::clock::{clock_text, clock_wait_ms};
 use glass_shell::config::BarSettings;
 use glass_shell::theme::size::{
-    BAR_ICON_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_TOP_DP, WORKSPACE_DP,
+    BAR_ICON_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_MIN_TOP_DP, BEAD_TOP_DP, WORKSPACE_DP,
 };
 use glass_shell::theme::{self, Shadow, hairline};
 use jiff::Zoned;
@@ -503,7 +503,9 @@ impl Strip {
     }
 
     fn height(&self) -> f32 {
-        BEAD_DP.min(self.ui.scale.height_dp - 2.0).max(1.0)
+        BEAD_DP
+            .min(self.ui.scale.height_dp - BEAD_MIN_TOP_DP)
+            .max(1.0)
     }
 
     fn top(&self) -> f32 {

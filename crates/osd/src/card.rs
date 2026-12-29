@@ -90,7 +90,7 @@ fn paint_into(
     height: f32,
 ) {
     let rect = Rect::new(0.0, 0.0, width, height);
-    let panel = Panel::fill(p, theme, factor, translucent, rect);
+    Panel::fill(p, theme, factor, translucent, rect);
     p.push_scale_about(0.0, 0.0, factor);
     let (w, h) = (width / factor, height / factor);
     if let Some(which) = icon(card) {
@@ -146,7 +146,6 @@ fn paint_into(
         }
     }
     p.pop_transform();
-    panel.rim(p, theme);
 }
 
 pub struct Overlay {

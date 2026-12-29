@@ -312,7 +312,9 @@ impl View {
                 (card(p, rect), rect, entry.note.urgency == Urgency::Critical)
             })
             .collect();
-        let more = (self.more > 0).then(|| card(p, self.rect(more_id())));
+        if self.more > 0 {
+            card(p, self.rect(more_id()));
+        }
         let critical = theme::named(&theme, "critical");
         for (panel, rect, hot) in &cards {
             if *hot {
@@ -322,15 +324,6 @@ impl View {
         }
         p.snapshot_backdrop();
         self.ui.paint(p);
-        for (panel, _, hot) in &cards {
-            match hot {
-                true => panel.ring(p, critical),
-                false => panel.rim(p, &theme),
-            }
-        }
-        if let Some(panel) = more {
-            panel.rim(p, &theme);
-        }
     }
 }
 

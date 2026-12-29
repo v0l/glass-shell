@@ -5,7 +5,7 @@ use glass_bench::check::{FindingKind, Screen, audit};
 use glass_bench::core::input::{Event, KeyName, Mods};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
-use glass_shell::theme::surface_radii;
+use glass_shell::theme::{outlines, surface_radii};
 use launcher::matching::Searchable;
 use launcher::menu::{Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -328,7 +328,9 @@ fn the_menu_is_rounded_only_on_a_translucent_surface() {
     for scale in [1.0, 1.25] {
         for translucent in [false, true] {
             let mut r = rig(&NAMES, 8, 560, scale, None);
-            let radii = surface_radii(&r.menu.paint(r.px.0, r.px.1, translucent));
+            let p = r.menu.paint(r.px.0, r.px.1, translucent);
+            assert!(outlines(&p, &r.menu.ui().look.theme).is_empty());
+            let radii = surface_radii(&p);
             assert!(!radii.is_empty(), "{radii:?}");
             assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
         }
