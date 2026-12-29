@@ -16,6 +16,8 @@ toml.workspace = true
 clap = { workspace = true }
 jiff = { workspace = true }
 xdg = "3"
+async-channel = "2"
+zeroize = "1"
 pulseaudio = "0.3"
 zbus = { workspace = true, features = ["async-io", "blocking-api"] }
 flexi_logger = "0.32"

@@ -1345,6 +1345,7 @@ name = "glass-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-channel",
  "clap",
  "flexi_logger",
  "freedesktop-icons",
@@ -1364,12 +1365,13 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "xdg 3.0.0",
  "zbus 5.19.0",
+ "zeroize",
 ]
 
 [[package]]
 name = "glass_bench"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "anyhow",
  "glass_bench_check",
@@ -1388,7 +1390,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_check"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -1398,7 +1400,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_core"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "libm",
  "serde",
@@ -1409,12 +1411,12 @@ dependencies = [
 [[package]]
 name = "glass_bench_fonts"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 
 [[package]]
 name = "glass_bench_paint"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "bytemuck",
  "glass_bench_core",
@@ -1423,7 +1425,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_render"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1441,7 +1443,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_svg"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "glass_bench_paint",
  "log",
@@ -1451,7 +1453,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_ui"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -1462,7 +1464,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_widgets"
 version = "0.2.0"
-source = "git+https://github.com/v0l/glass_bench?rev=348b696bc15b04c1ab69f551eb18e09aed890e21#348b696bc15b04c1ab69f551eb18e09aed890e21"
+source = "git+https://github.com/v0l/glass_bench?rev=1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f#1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -2068,6 +2070,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libpam-sys"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "114545207fdd55a59a967d9d974960007fce62f6f075f2414bea2589091253f6"
+dependencies = [
+ "libc",
+ "libpam-sys-helpers",
+ "libpam-sys-impls",
+]
+
+[[package]]
+name = "libpam-sys-helpers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8790428ad4abc1112412a63c780337b5cd050fc90d497bdea96e8e2e029323a9"
+dependencies = [
+ "libpam-sys-impls",
+]
+
+[[package]]
+name = "libpam-sys-impls"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa3007a9936a126c31a182569b6e9a6203f0ac79313a42c136a2421685fd81cb"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2104,6 +2135,29 @@ name = "litrs"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
+
+[[package]]
+name = "lock"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "clap",
+ "futures-lite",
+ "glass-shell",
+ "glass_bench",
+ "jiff 0.2.46",
+ "log",
+ "nix",
+ "nonstick",
+ "serde",
+ "serde_json",
+ "smithay-client-toolkit 0.20.0",
+ "tempfile",
+ "zbus 5.19.0",
+ "zeroize",
+ "zeroizing-alloc",
+]
 
 [[package]]
 name = "lock_api"
@@ -2334,6 +2388,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "nonstick"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de28bc5222f0f8495fdf5134dd91b7dc880bfdc1fa0646499d80c13d7ebbbd46"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "libpam-sys",
+ "libpam-sys-helpers",
+ "libpam-sys-impls",
 ]
 
 [[package]]
@@ -3391,12 +3458,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
 dependencies = [
  "bitflags 2.13.2",
+ "bytemuck",
  "calloop",
  "calloop-wayland-source",
  "cursor-icon",
  "libc",
  "log",
  "memmap2",
+ "pkg-config",
  "rustix",
  "thiserror 2.0.24",
  "wayland-backend",
@@ -3408,6 +3477,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-scanner",
+ "xkbcommon",
  "xkeysym",
 ]
 
@@ -5121,6 +5191,12 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+
+[[package]]
+name = "zeroizing-alloc"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b5564c80013ee0edbfc4e4d7d66d1a5a44b8adaffbf0103069f51ce0efc5031"
 
 [[package]]
 name = "zlib-rs"

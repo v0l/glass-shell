@@ -185,6 +185,27 @@ fn hovering_holds_the_timers_until_the_pointer_leaves() {
     assert_eq!(hub.history()[0].id, id);
 }
 
+fn card_height(body: &str, scale: f32) -> f32 {
+    let (hub, _signals) = hub();
+    let id = hub.notify(note("s", body, Urgency::Normal, &[]), 0, Expiry::Default);
+    let r = rig(&hub, 380, scale, None);
+    r.view.rect(card_id(id)).h
+}
+
+#[test]
+fn a_card_grows_by_a_line_for_each_body_line_it_shows() {
+    for scale in [1.0, 1.25] {
+        let one = card_height("first line", scale);
+        let two = card_height("first line\nsecond line", scale);
+        let three = card_height("first line\nsecond line\nthird line", scale);
+        assert!(two > one, "{one} {two} at {scale}");
+        assert!(
+            (three - two - (two - one)).abs() < 0.01,
+            "{one} {two} {three} at {scale}"
+        );
+    }
+}
+
 fn long() -> Note {
     note(
         &"A very long summary that cannot possibly fit on one line of a popup ".repeat(3),

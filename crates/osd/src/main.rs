@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -23,6 +23,7 @@ use osd::state::{self, Card, Tracker};
 
 const NAME: &str = "osd";
 const CLIENT: &std::ffi::CStr = c"glass-shell osd";
+static LIGHT: Mutex<()> = Mutex::new(());
 
 #[derive(Parser)]
 #[command(
@@ -248,7 +249,7 @@ fn daemon(run: &Run) -> Result<u8> {
             log::error!("the overlay could not be shown: {e:#}");
             hub.dismiss();
         }
-        light(Duration::ZERO);
+        darken(&hub);
     }
 }
 
@@ -260,6 +261,18 @@ fn lit_for(card: &Card, timeout: Duration) -> Duration {
 }
 
 fn light(lasts: Duration) {
+    let _order = LIGHT.lock().unwrap_or_else(PoisonError::into_inner);
+    send_light(lasts);
+}
+
+fn darken(hub: &Hub) {
+    let _order = LIGHT.lock().unwrap_or_else(PoisonError::into_inner);
+    if hub.live(Instant::now()).is_none() {
+        send_light(Duration::ZERO);
+    }
+}
+
+fn send_light(lasts: Duration) {
     if let Err(e) = bar::light("volume", lasts) {
         log::warn!("the bar's volume item was not lit: {e}");
     }
@@ -388,7 +401,7 @@ fn show(run: &Run, which: Which) -> Result<u8> {
     hub.post(card, timeout(run));
     light(lasts);
     surface(run, &hub, &Warm::default())?;
-    light(Duration::ZERO);
+    darken(&hub);
     Ok(0)
 }
 

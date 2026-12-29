@@ -1,9 +1,7 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Instant;
 
-use zeroize::Zeroizing;
-
-pub type Secret = Zeroizing<String>;
+pub use glass_shell::pam::Secret;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
@@ -25,58 +23,7 @@ pub trait Conversation {
 
 pub type Report = Box<dyn Fn(Signal) + Send>;
 pub type Start = Arc<dyn Fn(u32, &str, Report) -> Box<dyn Conversation> + Send + Sync>;
-type Wake = Arc<dyn Fn() + Send + Sync>;
-
-#[derive(Clone)]
-pub struct Inbox {
-    sender: async_channel::Sender<Message>,
-    receiver: async_channel::Receiver<Message>,
-    wake: Arc<Mutex<Option<Wake>>>,
-}
-
-impl Default for Inbox {
-    fn default() -> Inbox {
-        let (sender, receiver) = async_channel::unbounded();
-        Inbox {
-            sender,
-            receiver,
-            wake: Arc::default(),
-        }
-    }
-}
-
-impl Inbox {
-    pub fn post(&self, message: Message) {
-        if self.sender.send_blocking(message).is_ok() {
-            self.ring();
-        }
-    }
-
-    pub fn set_wake(&self, wake: Wake) {
-        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
-        if !self.is_empty() {
-            self.ring();
-        }
-    }
-
-    fn ring(&self) {
-        if let Some(wake) = &*self.wake.lock().unwrap_or_else(PoisonError::into_inner) {
-            wake();
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.receiver.is_empty()
-    }
-
-    pub fn try_take(&self) -> Option<Message> {
-        self.receiver.try_recv().ok()
-    }
-
-    pub fn wait(&self) -> Option<Message> {
-        self.receiver.recv_blocking().ok()
-    }
-}
+pub type Inbox = glass_shell::inbox::Inbox<Message>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct User {

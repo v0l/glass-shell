@@ -3,7 +3,6 @@ use std::sync::Arc;
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::keymap::{Dispatch, KeyMap, Mode};
 use glass_bench::core::nav::NavStack;
-use glass_bench::core::text_field::TextField;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{FontSet, TextEngine};
@@ -13,6 +12,7 @@ use glass_bench::widgets::{
 };
 use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
+use glass_shell::pam::{plain_field, secret_field};
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{
     LABEL_DP, SEAL_DP, WINDOW_BUTTON_DP, WINDOW_CLOSE_DP, WINDOW_GAP_DP, WINDOW_ICON_DP,
@@ -22,7 +22,6 @@ use glass_shell::theme::{self, Panel};
 
 use crate::flow::{Flow, Note, Request, Secret};
 
-const PAM_MAX_RESP_SIZE: usize = 512;
 const MESSAGE_LINES: usize = 3;
 const DETAIL_LINES: usize = 2;
 const NOTE_LINES: usize = 2;
@@ -336,7 +335,7 @@ pub struct Prompt {
 impl Prompt {
     pub fn new(look: Look, flow: Flow) -> Prompt {
         let mut ui = Ui::new(look, scale(1, 1, 1.0));
-        *ui.field_mut(field()) = TextField::new(PAM_MAX_RESP_SIZE - 1).secret();
+        *ui.field_mut(field()) = secret_field();
         ui.text.focus(u64::from(field().0), KeyboardHint::Password);
         Prompt {
             ui,
@@ -427,10 +426,10 @@ impl Prompt {
         let entry = self.ui.field_mut(field());
         if entry.is_secret() != secret {
             let text = Secret::new(entry.text().to_string());
-            let mut fresh = TextField::new(PAM_MAX_RESP_SIZE - 1);
-            if secret {
-                fresh = fresh.secret();
-            }
+            let mut fresh = match secret {
+                true => secret_field(),
+                false => plain_field(),
+            };
             fresh.set_text(&text);
             *entry = fresh;
         }
