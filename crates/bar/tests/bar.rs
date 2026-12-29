@@ -32,6 +32,9 @@ use glass_shell::theme::{outlines, surface_radii};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
 
+#[path = "../../shell/tests/common/probe.rs"]
+mod probe;
+
 const TITLE: &str = "A window title that is far too long to fit on a narrow bar, so it is cut";
 
 fn now() -> Zoned {
@@ -901,6 +904,60 @@ fn kinds() -> Vec<Kind> {
         .iter()
         .map(|name| name.kind(Some(":1.9".into())).unwrap())
         .collect()
+}
+
+#[test]
+fn a_row_is_hovered_over_its_text_its_icons_and_its_empty_space() {
+    let mut wrong = Vec::new();
+    for (kind, scale) in kinds()
+        .into_iter()
+        .flat_map(|k| [(k.clone(), 1.0), (k, 1.25)])
+    {
+        let mut p = panel(kind.clone(), scale);
+        for (row, at) in probe::probes(&p.popup.ui().tree.nodes) {
+            p.popup.input(Event::PointerMoved(Point {
+                x: at.x * scale,
+                y: at.y * scale,
+            }));
+            p.settle();
+            let got = p.popup.ui().hovered();
+            if got != row {
+                wrong.push(format!("{kind:?} {scale} {at:?}: {got:?} not {row:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_chip_is_hovered_over_its_text_its_icon_and_its_empty_space() {
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let mut wrong = Vec::new();
+        for chip in b.strip.chips().to_vec() {
+            let nodes = b.strip.ui().tree.nodes.clone();
+            let row = nodes.iter().position(|n| n.id == chip.id()).unwrap();
+            let r = nodes[row].rect;
+            let mut points = vec![(r.x + 1.0, r.y + r.h / 2.0)];
+            points.extend(
+                nodes
+                    .iter()
+                    .filter(|n| n.parent as usize == row && n.rect.w > 0.0 && n.rect.h > 0.0)
+                    .map(|n| (n.rect.x + n.rect.w / 2.0, n.rect.y + n.rect.h / 2.0)),
+            );
+            for (x, y) in points {
+                b.strip.input(Event::PointerMoved(Point {
+                    x: x * scale,
+                    y: y * scale,
+                }));
+                b.settle();
+                if b.strip.ui().hovered() != chip.id() {
+                    wrong.push(format!("{chip:?} {scale} at {x},{y}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
 
 #[test]

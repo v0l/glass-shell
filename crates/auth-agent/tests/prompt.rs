@@ -355,6 +355,78 @@ fn assert_no_outline(rig: &mut Rig) {
     }
 }
 
+#[path = "../../shell/tests/common/probe.rs"]
+mod probe;
+
+#[test]
+fn a_user_in_the_list_is_hovered_over_its_name_and_empty_space() {
+    for scale in [1.0, 1.25] {
+        let mut rig = Rig::new(2);
+        let (w, h) = rig.size;
+        rig.prompt.resized(
+            (w as f32 * scale).round() as u32,
+            (h as f32 * scale).round() as u32,
+            f64::from(scale),
+        );
+        rig.ask(false);
+        rig.draw();
+        let field = rig.prompt.ui().responses.get(user_field()).rect;
+        rig.prompt.input(Event::PointerMoved(Point {
+            x: (field.x + field.w / 2.0) * scale,
+            y: (field.y + field.h / 2.0) * scale,
+        }));
+        rig.draw();
+        for down in [true, false] {
+            rig.prompt.input(Event::PointerButton {
+                button: Button::Left,
+                down,
+            });
+            rig.draw();
+        }
+        let users = [user_button(0), user_button(1)];
+        let probes: Vec<_> = probe::probes(&rig.prompt.ui().tree.nodes)
+            .into_iter()
+            .filter(|(row, _)| users.contains(row))
+            .collect();
+        assert!(probes.len() >= 6, "the list did not open");
+        for (row, at) in probes {
+            rig.prompt.input(Event::PointerMoved(Point {
+                x: at.x * scale,
+                y: at.y * scale,
+            }));
+            rig.draw();
+            assert_eq!(rig.prompt.ui().hovered(), row, "{at:?} {scale}");
+        }
+    }
+}
+
+#[test]
+fn the_seal_does_not_light_up_under_the_pointer() {
+    let painted = |at: Point| {
+        let mut rig = Rig::new(2);
+        rig.ask(false);
+        rig.prompt.input(Event::PointerMoved(at));
+        for _ in 0..30 {
+            rig.draw();
+        }
+        let (w, h) = rig.size;
+        format!("{:?}", rig.prompt.paint(w as f32, h as f32, false).items)
+    };
+    let mut rig = Rig::new(2);
+    rig.ask(false);
+    rig.draw();
+    let nodes = &rig.prompt.ui().tree.nodes;
+    let seal = nodes
+        .iter()
+        .find(|n| n.surface.is_some() && !n.focusable() && n.rect.h > 80.0);
+    let seal = seal.expect("the seal").rect;
+    let inside = Point {
+        x: seal.x + 3.0,
+        y: seal.y + 3.0,
+    };
+    assert_eq!(painted(Point { x: -5.0, y: -5.0 }), painted(inside));
+}
+
 #[test]
 fn a_hovered_button_stays_see_through_so_its_label_reads() {
     let mut rig = Rig::new(2);

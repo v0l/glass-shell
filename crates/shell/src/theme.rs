@@ -376,6 +376,10 @@ fn swatch_fill(name: &'static str) -> Stack {
     fill(Tone::Named(name), alpha)
 }
 
+pub fn inert_style() -> SurfaceStyle {
+    SurfaceStyle::new(Stack::new())
+}
+
 pub fn button_style() -> SurfaceStyle {
     let rest = swatch_fill("control");
     SurfaceStyle::new(rest)
