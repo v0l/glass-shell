@@ -15,6 +15,7 @@ pub mod size {
     pub const BEAD_MIN_TOP_DP: f32 = 3.0;
     pub const BEAD_GAP_DP: f32 = 3.0;
     pub const BAR_SIDE_DP: f32 = 4.0;
+    pub const BAR_SCRIM_DP: u32 = 30;
     pub const PANE_GAP_DP: f32 = 6.0;
     pub const WELL_GAP_DP: f32 = 6.0;
     pub const SEAL_DP: f32 = 132.0;
@@ -148,7 +149,11 @@ pub fn lens(
         h: rect.h.min(SHEEN_DP * factor),
         ..rect
     };
-    p.gradient(lit, radius, sheen, sheen.alpha(0.0), 90.0);
+    fade_down(p, lit, radius, sheen);
+}
+
+pub fn fade_down(p: &mut Painter, rect: Rect, radius: f32, from: Color) {
+    p.gradient(rect, radius, from, from.alpha(0.0), 180.0);
 }
 
 pub fn well(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {

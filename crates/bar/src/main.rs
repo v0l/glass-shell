@@ -11,10 +11,10 @@ use bar::panel::{self, Line, View};
 use bar::popup::Popups;
 use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
-use bar::strip::Strip;
+use bar::strip::{Strip, layer};
 use bar::{CLIENT, desktop, icons, net, notes, power, system, todo, tray};
 use clap::{Parser, Subcommand};
-use glass_bench::layer_run::{self, Anchor, LayerOptions, Options, Target, Warm, Zone};
+use glass_bench::layer_run::{self, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::clock::clock_text;
@@ -314,16 +314,6 @@ fn failed(state: &State) -> bool {
         || matches!(state.battery, Reading::Failed(_))
         || matches!(state.system, Reading::Failed(_))
         || matches!(state.todo, Reading::Failed(_))
-}
-
-fn layer(height: u32) -> LayerOptions {
-    LayerOptions {
-        anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
-        size: (0, height),
-        zone: Zone::Own,
-        target: Target::Each,
-        ..LayerOptions::default()
-    }
 }
 
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {

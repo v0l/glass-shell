@@ -13,6 +13,7 @@ use bar::power::{Battery, Flow};
 use bar::remote::PanelName;
 use bar::session::Power;
 use bar::state::{Hub, Lit, Reading, State};
+use bar::strip::layer;
 use bar::strip::{Chip, Effect, Strip, pressed, scrolled};
 use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
@@ -349,6 +350,39 @@ fn beads_stay_off_the_top_edge_and_draw_no_outline() {
             let r = b.strip.rect(chip);
             assert!(r.y >= BEAD_MIN_TOP_DP, "{chip:?} at {scale}: {r:?}");
         }
+    }
+}
+
+#[test]
+fn the_scrim_fades_downward_past_the_bar_without_taking_room_or_clicks() {
+    let settings = BarSettings::default();
+    let options = layer(settings.height);
+    assert_eq!(options.size, (0, 30));
+    assert_eq!(options.exclusive_zone(options.size), 24);
+    assert_eq!(options.input_rect((1280, 30)), Some((0, 0, 1280, 24)));
+    let tall = layer(40);
+    assert_eq!(tall.size, (0, 40));
+    assert_eq!(tall.input_rect((1280, 40)), None);
+
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let beads: Vec<_> = b.strip.chips().iter().map(|c| b.strip.rect(c)).collect();
+        let (w, h) = (b.px.0, (30.0 * scale).round());
+        b.strip.resized(w as u32, h as u32, f64::from(scale));
+        b.settle();
+        let after: Vec<_> = b.strip.chips().iter().map(|c| b.strip.rect(c)).collect();
+        assert_eq!(beads, after, "the beads stay inside the bar at {scale}");
+        let painter = b.strip.paint(w, h);
+        let Some(Item::Quad(scrim, _)) = painter.items.first() else {
+            panic!("no scrim");
+        };
+        assert_eq!(scrim.rect, [0.0, 0.0, w, h]);
+        assert!((scrim.c0[3] - 0.28).abs() < 0.01 && scrim.c1[3] == 0.0);
+        assert!(
+            scrim.grad[0].abs() < 1e-5 && scrim.grad[1] > 0.99,
+            "{:?}",
+            scrim.grad
+        );
     }
 }
 
