@@ -13,6 +13,7 @@ use bar::power::{Battery, Flow};
 use bar::remote::PanelName;
 use bar::session::Power;
 use bar::state::{Hub, Lit, Reading, State};
+use bar::strip::layer;
 use bar::strip::{Chip, Effect, Strip, pressed, scrolled};
 use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
@@ -30,6 +31,9 @@ use glass_shell::theme::size::BEAD_MIN_TOP_DP;
 use glass_shell::theme::{outlines, surface_radii};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
+
+#[path = "../../shell/tests/common/probe.rs"]
+mod probe;
 
 const TITLE: &str = "A window title that is far too long to fit on a narrow bar, so it is cut";
 
@@ -349,6 +353,39 @@ fn beads_stay_off_the_top_edge_and_draw_no_outline() {
             let r = b.strip.rect(chip);
             assert!(r.y >= BEAD_MIN_TOP_DP, "{chip:?} at {scale}: {r:?}");
         }
+    }
+}
+
+#[test]
+fn the_scrim_fades_downward_past_the_bar_without_taking_room_or_clicks() {
+    let settings = BarSettings::default();
+    let options = layer(settings.height);
+    assert_eq!(options.size, (0, 30));
+    assert_eq!(options.exclusive_zone(options.size), 24);
+    assert_eq!(options.input_rect((1280, 30)), Some((0, 0, 1280, 24)));
+    let tall = layer(40);
+    assert_eq!(tall.size, (0, 40));
+    assert_eq!(tall.input_rect((1280, 40)), None);
+
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let beads: Vec<_> = b.strip.chips().iter().map(|c| b.strip.rect(c)).collect();
+        let (w, h) = (b.px.0, (30.0 * scale).round());
+        b.strip.resized(w as u32, h as u32, f64::from(scale));
+        b.settle();
+        let after: Vec<_> = b.strip.chips().iter().map(|c| b.strip.rect(c)).collect();
+        assert_eq!(beads, after, "the beads stay inside the bar at {scale}");
+        let painter = b.strip.paint(w, h);
+        let Some(Item::Quad(scrim, _)) = painter.items.first() else {
+            panic!("no scrim");
+        };
+        assert_eq!(scrim.rect, [0.0, 0.0, w, h]);
+        assert!((scrim.c0[3] - 0.28).abs() < 0.01 && scrim.c1[3] == 0.0);
+        assert!(
+            scrim.grad[0].abs() < 1e-5 && scrim.grad[1] > 0.99,
+            "{:?}",
+            scrim.grad
+        );
     }
 }
 
@@ -867,6 +904,60 @@ fn kinds() -> Vec<Kind> {
         .iter()
         .map(|name| name.kind(Some(":1.9".into())).unwrap())
         .collect()
+}
+
+#[test]
+fn a_row_is_hovered_over_its_text_its_icons_and_its_empty_space() {
+    let mut wrong = Vec::new();
+    for (kind, scale) in kinds()
+        .into_iter()
+        .flat_map(|k| [(k.clone(), 1.0), (k, 1.25)])
+    {
+        let mut p = panel(kind.clone(), scale);
+        for (row, at) in probe::probes(&p.popup.ui().tree.nodes) {
+            p.popup.input(Event::PointerMoved(Point {
+                x: at.x * scale,
+                y: at.y * scale,
+            }));
+            p.settle();
+            let got = p.popup.ui().hovered();
+            if got != row {
+                wrong.push(format!("{kind:?} {scale} {at:?}: {got:?} not {row:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_chip_is_hovered_over_its_text_its_icon_and_its_empty_space() {
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let mut wrong = Vec::new();
+        for chip in b.strip.chips().to_vec() {
+            let nodes = b.strip.ui().tree.nodes.clone();
+            let row = nodes.iter().position(|n| n.id == chip.id()).unwrap();
+            let r = nodes[row].rect;
+            let mut points = vec![(r.x + 1.0, r.y + r.h / 2.0)];
+            points.extend(
+                nodes
+                    .iter()
+                    .filter(|n| n.parent as usize == row && n.rect.w > 0.0 && n.rect.h > 0.0)
+                    .map(|n| (n.rect.x + n.rect.w / 2.0, n.rect.y + n.rect.h / 2.0)),
+            );
+            for (x, y) in points {
+                b.strip.input(Event::PointerMoved(Point {
+                    x: x * scale,
+                    y: y * scale,
+                }));
+                b.settle();
+                if b.strip.ui().hovered() != chip.id() {
+                    wrong.push(format!("{chip:?} {scale} at {x},{y}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
 
 #[test]

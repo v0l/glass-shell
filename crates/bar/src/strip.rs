@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use glass_bench::core::input::{Button, Event, LINE_PX, Point};
 use glass_bench::core::nav::NavStack;
-use glass_bench::layer_run::WindowApp;
+use glass_bench::layer_run::{Anchor, LayerOptions, Margins, WindowApp, Zone};
 use glass_bench::render::TextureId;
 use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
@@ -13,7 +13,8 @@ use glass_shell::audio::Target;
 use glass_shell::clock::{clock_text, clock_wait_ms};
 use glass_shell::config::BarSettings;
 use glass_shell::theme::size::{
-    BAR_ICON_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_MIN_TOP_DP, BEAD_TOP_DP, WORKSPACE_DP,
+    BAR_ICON_DP, BAR_SCRIM_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_MIN_TOP_DP, BEAD_TOP_DP,
+    WORKSPACE_DP,
 };
 use glass_shell::theme::{self, Shadow, hairline};
 use jiff::Zoned;
@@ -441,6 +442,20 @@ fn battery_icon(p: &mut Painter, area: Rect, battery: Battery, ink: Color, warm:
     );
 }
 
+pub fn layer(height: u32) -> LayerOptions {
+    LayerOptions {
+        anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+        size: (0, height),
+        zone: Zone::Own,
+        target: glass_bench::layer_run::Target::Each,
+        ..LayerOptions::default()
+    }
+    .with_bleed(Margins {
+        bottom: i32::try_from(BAR_SCRIM_DP.saturating_sub(height)).unwrap_or_default(),
+        ..Margins::default()
+    })
+}
+
 pub struct Strip {
     ui: Ui,
     nav: NavStack<u32>,
@@ -512,13 +527,15 @@ impl Strip {
     }
 
     fn height(&self) -> f32 {
-        BEAD_DP
-            .min(self.ui.scale.height_dp - BEAD_MIN_TOP_DP)
-            .max(1.0)
+        BEAD_DP.min(self.bar_height() - BEAD_MIN_TOP_DP).max(1.0)
     }
 
     fn top(&self) -> f32 {
-        BEAD_TOP_DP.min(self.ui.scale.height_dp - self.height())
+        BEAD_TOP_DP.min(self.bar_height() - self.height())
+    }
+
+    fn bar_height(&self) -> f32 {
+        self.settings.height as f32
     }
 
     fn under(&self, at: Option<Point>) -> Option<Chip> {
@@ -529,7 +546,7 @@ impl Strip {
             .iter()
             .find(|c| {
                 let r = self.rect(c);
-                x >= r.x && x < r.right() && y >= 0.0 && y < self.ui.scale.height_dp
+                x >= r.x && x < r.right() && y >= 0.0 && y < self.bar_height()
             })
             .cloned()
     }
@@ -772,13 +789,7 @@ impl Strip {
         let line = hairline(factor);
         let mut p = Painter::new(width, height);
         let top = theme::named(&theme, "bar");
-        p.gradient(
-            Rect::new(0.0, 0.0, width, height),
-            0.0,
-            top,
-            top.alpha(0.0),
-            90.0,
-        );
+        theme::fade_down(&mut p, Rect::new(0.0, 0.0, width, height), 0.0, top);
         let title = (self.ui.responses.get(title_id()).rect, false);
         let chips = self
             .chips

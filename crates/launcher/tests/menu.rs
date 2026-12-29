@@ -31,6 +31,9 @@ const NAMES: [&str; 12] = [
     "Zed",
 ];
 
+#[path = "../../shell/tests/common/probe.rs"]
+mod probe;
+
 fn words() -> Words {
     Words {
         heading: "Applications".into(),
@@ -82,6 +85,15 @@ impl Rig {
         for _ in 0..60 {
             self.menu.step(&mut self.meas, 1.0 / 60.0);
         }
+    }
+
+    fn point(&mut self, x: f32, y: f32) {
+        self.menu
+            .input(Event::PointerMoved(glass_bench::core::input::Point {
+                x,
+                y,
+            }));
+        self.settle();
     }
 
     fn key_with(&mut self, key: KeyName, mods: Mods) {
@@ -151,6 +163,16 @@ fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
 
 #[test]
 fn pinned_apps_sit_in_their_own_column_and_are_not_listed_twice() {
+    let mut r = pinned_rig(1.0);
+    assert_eq!(r.menu.shown(), [2, 0, 1, 3]);
+    assert!(r.menu.pin_rect(2).right() < r.menu.row_rect(0).x);
+    assert_eq!(r.menu.row_rect(2).w, 0.0);
+    let theme = r.menu.ui().look.theme;
+    let p = r.menu.paint(r.px.0, r.px.1, true);
+    assert!(outlines(&p, &theme).is_empty());
+}
+
+fn pinned_rig(scale: f32) -> Rig {
     let look = glass_shell::theme::look("").unwrap();
     let (w, h) = surface_size(&look, 580, 4, &words());
     let items: Rc<[Row]> = ["alpha", "beta", "gamma", "delta"]
@@ -165,17 +187,16 @@ fn pinned_apps_sit_in_their_own_column_and_are_not_listed_twice() {
         })
         .collect();
     let mut menu = Menu::new(look, items, words(), Box::new(|_| Ok(())));
-    menu.resized(w, h, 1.0);
-    let mut meas = TextEngine::new(false);
-    for _ in 0..60 {
-        menu.step(&mut meas, 1.0 / 60.0);
-    }
-    assert_eq!(menu.shown(), [2, 0, 1, 3]);
-    assert!(menu.pin_rect(2).right() < menu.row_rect(0).x);
-    assert_eq!(menu.row_rect(2).w, 0.0);
-    let theme = menu.ui().look.theme;
-    let p = menu.paint(w as f32, h as f32, true);
-    assert!(outlines(&p, &theme).is_empty());
+    let px = ((w as f32 * scale).round(), (h as f32 * scale).round());
+    menu.resized(px.0 as u32, px.1 as u32, f64::from(scale));
+    let mut rig = Rig {
+        menu,
+        meas: TextEngine::new(false),
+        taken: Rc::new(RefCell::new(Vec::new())),
+        px,
+    };
+    rig.settle();
+    rig
 }
 
 #[test]
@@ -251,6 +272,41 @@ fn a_click_takes_the_row_under_it() {
     }
     r.settle();
     assert_eq!(r.taken(), [Choice::Item(3)]);
+}
+
+#[test]
+fn a_row_is_hovered_over_its_text_its_icon_and_its_empty_space() {
+    for (scale, pinned) in [(1.0, false), (1.25, false), (1.0, true), (1.25, true)] {
+        let mut r = match pinned {
+            true => pinned_rig(scale),
+            false => rig(&NAMES, 8, 560, scale, None),
+        };
+        for (row, at) in probe::probes(&r.menu.ui().tree.nodes) {
+            r.point(at.x * scale, at.y * scale);
+            assert_eq!(r.menu.ui().hovered(), row, "{at:?} {scale} {pinned}");
+        }
+    }
+}
+
+#[test]
+fn a_column_does_not_light_up_behind_its_heading() {
+    for scale in [1.0, 1.25] {
+        let mut r = pinned_rig(scale);
+        let well = r
+            .menu
+            .ui()
+            .tree
+            .nodes
+            .iter()
+            .find(|n| n.surface.is_some() && !n.focusable() && n.rect.h > 100.0)
+            .expect("a column")
+            .rect;
+        r.point(-5.0, -5.0);
+        let away = format!("{:?}", r.menu.paint(r.px.0, r.px.1, false).items);
+        r.point((well.x + 4.0) * scale, (well.y + 4.0) * scale);
+        let over = format!("{:?}", r.menu.paint(r.px.0, r.px.1, false).items);
+        assert_eq!(away, over);
+    }
 }
 
 #[test]

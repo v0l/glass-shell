@@ -4,6 +4,29 @@ use glass_shell::theme::{Panel, lens, named, outlines, theme, well};
 
 const RING: f32 = 2.0;
 
+#[test]
+fn the_pane_sheen_fades_downward() {
+    let t = theme("").unwrap();
+    let mut p = Painter::new(200.0, 200.0);
+    lens(
+        &mut p,
+        &t,
+        1.0,
+        Rect::new(0.0, 0.0, 100.0, 100.0),
+        8.0,
+        t.paper,
+        None,
+    );
+    let Some(Item::Quad(sheen, _)) = p.items.last() else {
+        panic!("no sheen");
+    };
+    assert!(
+        sheen.grad[0].abs() < 1e-5 && sheen.grad[1] > 0.99,
+        "{:?}",
+        sheen.grad
+    );
+}
+
 struct Drawn {
     rect: [f32; 4],
     uv: [f32; 4],

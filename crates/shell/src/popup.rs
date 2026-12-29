@@ -48,7 +48,7 @@ impl Surface {
 
     pub fn source(self) -> &'static str {
         match self {
-            Surface::BarStrip => "bar/src/main.rs",
+            Surface::BarStrip => "bar/src/strip.rs",
             Surface::BarPanel | Surface::TrayMenu => "bar/src/popup.rs",
             Surface::Launcher => "launcher/src/main.rs",
             Surface::PasswordPrompt => "auth-agent/src/main.rs",
