@@ -51,7 +51,10 @@ fn request(users: usize) -> Request {
         action: "org.example.canary-action".into(),
         message: "canary-message".into(),
         command: Some("/usr/bin/canary-command".into()),
-        details: vec![("command_line".into(), "/usr/bin/canary-command --all".into())],
+        details: vec![(
+            "command_line".into(),
+            "/usr/bin/canary-command --all".into(),
+        )],
         cookie: Secret::new("canary-cookie".into()),
         users: (0..users)
             .map(|i| User {

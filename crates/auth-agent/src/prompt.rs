@@ -260,7 +260,10 @@ fn disclosure(shown: &Shown, t: &mut Tree) {
         return;
     }
     let action = ("action", request.action.as_str());
-    let pairs = request.details.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+    let pairs = request
+        .details
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()));
     for (at, (key, value)) in std::iter::once(action).chain(pairs).enumerate() {
         t.row().id(detail_id(at)).gap(Space::Sm).align(Align::Start);
         t.label(key)
@@ -287,14 +290,14 @@ fn users(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
     t.panel().pad(Space::Xs).w(anchor.w);
     t.vlist(user_list(), users.len(), m.menu_row_h, (lo, hi))
         .h(m.menu_row_h * rows as f32);
-    for at in lo..hi {
+    for (at, user) in users.iter().enumerate().take(hi).skip(lo) {
         let mark = match at == shown.selected {
             true => MenuMark::Check(true),
             false => MenuMark::None,
         };
         let row = MenuRow {
             mark,
-            ..MenuRow::new(&users[at].name)
+            ..MenuRow::new(&user.name)
         };
         t.menu_row(user_button(at), row);
     }

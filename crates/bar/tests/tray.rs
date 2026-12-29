@@ -1,36 +1,14 @@
 #[path = "../examples/tray_item.rs"]
 mod item;
 
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+mod common;
+
 use std::time::Duration;
 
 use bar::tray;
 use item::Probe;
 use ksni::TrayMethods;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-struct Bus(Child);
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn private_bus() -> (Bus, String) {
-    let mut child = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("dbus-daemon is installed");
-    let mut address = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut address)
-        .unwrap();
-    (Bus(child), address.trim().to_string())
-}
 
 async fn heard(said: &mut UnboundedReceiver<String>) -> String {
     tokio::time::timeout(Duration::from_secs(5), said.recv())
@@ -41,7 +19,7 @@ async fn heard(said: &mut UnboundedReceiver<String>) -> String {
 
 #[test]
 fn a_real_tray_item_is_listed_and_every_click_reaches_it() {
-    let (_bus, address) = private_bus();
+    let (_bus, address) = common::private_bus();
     unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &address) };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {

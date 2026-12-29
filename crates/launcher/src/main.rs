@@ -17,7 +17,7 @@ use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme;
 use glass_shell::theme::size::{PALETTE_DP, ROW_ICON_DP};
 use launcher::apps::{App, Catalog, Env, scan};
-use launcher::launch::{run_command, Terminal, launch, plan, terminal};
+use launcher::launch::{Terminal, launch, plan, run_command, terminal};
 use launcher::matching::{Searchable, rank};
 use launcher::menu::{Accept, Choice, Menu, Outcome, Row, Words, surface_size};
 
@@ -227,9 +227,10 @@ fn run_verb(cx: &Session, line: &str) -> Result<u8> {
 fn missing_icons(apps: &[App]) -> Vec<&str> {
     apps.iter()
         .filter(|a| {
-            let found = a.icon.as_deref().and_then(|name| {
-                icons::find_file(name, None, ROW_ICON_DP as u16)
-            });
+            let found = a
+                .icon
+                .as_deref()
+                .and_then(|name| icons::find_file(name, None, ROW_ICON_DP as u16));
             found.is_none()
         })
         .map(|a| a.id.as_str())
@@ -417,9 +418,7 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
             log::warn!("nothing to start, no app matches the typed text");
             Err("No app matches".into())
         }
-        Choice::Command(line) => run_command(line)
-            .map(|_| ())
-            .map_err(|e| format!("{e:#}")),
+        Choice::Command(line) => run_command(line).map(|_| ()).map_err(|e| format!("{e:#}")),
     })?;
     Ok(match outcome {
         Outcome::Chosen(_) => 0,

@@ -425,7 +425,10 @@ fn the_run_row_and_the_app_icons_are_laid_out_inside_the_surface() {
     let run = r.menu.run_rect();
     assert!(run.h > 0.0 && run.bottom() <= r.px.1, "{run:?}");
     let icon = r.menu.icon_rect(0);
-    assert!(icon.w > 0.0 && icon.right() < r.menu.row_rect(0).right(), "{icon:?}");
+    assert!(
+        icon.w > 0.0 && icon.right() < r.menu.row_rect(0).right(),
+        "{icon:?}"
+    );
     assert!(r.menu.row_rect(7).bottom() <= run.y);
 }
 

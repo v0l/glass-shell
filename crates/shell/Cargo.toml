@@ -17,6 +17,7 @@ clap = { workspace = true }
 jiff = { workspace = true }
 xdg = "3"
 pulseaudio = "0.3"
+zbus = { workspace = true, features = ["async-io", "blocking-api"] }
 flexi_logger = "0.32"
 log-panics = { version = "2", features = ["with-backtrace"] }
 git-version = "0.3"

@@ -12,6 +12,7 @@ use glass_bench::Theme;
 use glass_bench::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options, Warm};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
+use glass_shell::bar;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Place, Placed};
 use glass_shell::theme;
@@ -234,7 +235,9 @@ fn daemon(run: &Run) -> Result<u8> {
         .spawn(move || {
             for card in cards {
                 log::info!("changed {card:?}");
+                let lasts = lit_for(&card, timeout);
                 post.post(card, timeout);
+                light(lasts);
             }
         })
         .context("start the card thread")?;
@@ -245,6 +248,20 @@ fn daemon(run: &Run) -> Result<u8> {
             log::error!("the overlay could not be shown: {e:#}");
             hub.dismiss();
         }
+        light(Duration::ZERO);
+    }
+}
+
+fn lit_for(card: &Card, timeout: Duration) -> Duration {
+    match card {
+        Card::Volume { .. } => timeout,
+        _ => Duration::ZERO,
+    }
+}
+
+fn light(lasts: Duration) {
+    if let Err(e) = bar::light("volume", lasts) {
+        log::warn!("the bar's volume item was not lit: {e}");
     }
 }
 
@@ -367,8 +384,11 @@ fn show(run: &Run, which: Which) -> Result<u8> {
         .context("nothing to show, see `osd read`")?;
     out(&line(&card))?;
     let hub = Arc::new(Hub::default());
+    let lasts = lit_for(&card, timeout(run));
     hub.post(card, timeout(run));
+    light(lasts);
     surface(run, &hub, &Warm::default())?;
+    light(Duration::ZERO);
     Ok(0)
 }
 

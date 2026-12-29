@@ -12,7 +12,7 @@ use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, tile_id, 
 use bar::power::{Battery, Flow};
 use bar::remote::PanelName;
 use bar::session::Power;
-use bar::state::{Hub, Reading, State};
+use bar::state::{Hub, Lit, Reading, State};
 use bar::strip::{Chip, Effect, Strip, clock_wait_ms, pressed, scrolled};
 use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
@@ -137,6 +137,7 @@ fn state() -> State {
         }),
         open: None,
         asked: None,
+        lit: None,
     }
 }
 
@@ -813,6 +814,25 @@ fn every_panel_opens_from_the_bar_when_asked_from_outside() {
         let opened = b.opened.borrow().last().cloned().flatten();
         assert_eq!(opened.map(|r| r.kind), Some(kind));
         assert_eq!(b.hub.snapshot().asked, None);
+    }
+}
+
+#[test]
+fn a_lit_item_is_highlighted_on_every_output_until_it_goes_dark() {
+    for output in ["A", "B"] {
+        let mut b = bar(1280, 1.0, output);
+        assert!(!b.strip.current().contains(&Chip::Volume));
+        b.hub.update(|s| {
+            s.lit = Some(Lit {
+                kind: Kind::Volume,
+                serial: 1,
+            })
+        });
+        b.settle();
+        assert!(b.strip.current().contains(&Chip::Volume), "{output}");
+        b.hub.update(|s| s.lit = None);
+        b.settle();
+        assert!(!b.strip.current().contains(&Chip::Volume), "{output}");
     }
 }
 
