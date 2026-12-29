@@ -1,0 +1,82 @@
+use glass_bench::Color;
+use glass_shell::theme::{named, theme};
+
+fn over(top: Color, under: Color) -> Color {
+    under.mix(top.alpha(1.0), top.a).alpha(1.0)
+}
+
+fn luminance(c: Color) -> f32 {
+    let linear = |v: f32| match v <= 0.04045 {
+        true => v / 12.92,
+        false => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
+
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn text_stays_readable_on_glass_with_nothing_blurred_behind_it() {
+    let t = theme("").unwrap();
+    for behind in [Color::WHITE, Color::BLACK] {
+        let tinted = over(named(&t, "tint"), behind);
+        let pane = over(named(&t, "sheen"), tinted);
+        let well = over(named(&t, "well"), pane);
+        for (place, ground) in [("pane", pane), ("well", well)] {
+            for (name, ink) in [
+                ("text", t.paper),
+                ("dim", t.paper.alpha(t.text.dim)),
+                ("muted", named(&t, "muted")),
+                ("critical", named(&t, "critical")),
+            ] {
+                let ratio = contrast(over(ink, ground), ground);
+                assert!(ratio >= 4.5, "{name} on {place} over {behind:?}: {ratio}");
+            }
+        }
+    }
+    let selected = contrast(t.on_accent, t.accent);
+    assert!(selected >= 4.5, "selected: {selected}");
+}
+
+#[test]
+fn a_theme_setting_replaces_colours_and_radii() {
+    let t = theme(
+        r##"colors = { accent = "#ff0000" }
+palette = { tint = "#10203080" }
+radii = { panel = 4, row = 3, field = 2 }"##,
+    )
+    .unwrap();
+    assert_eq!(t.accent, Color::hex(0xff0000));
+    assert_eq!(named(&t, "tint"), Color::hex(0x102030).alpha(128.0 / 255.0));
+    assert_eq!(t.radii.panel, 4.0);
+    assert_eq!(t.frames.list_row.radius, Some(3.0));
+    assert_eq!(t.text_input.radius, 2.0);
+}
+
+#[test]
+fn a_theme_setting_from_before_still_loads() {
+    for old in [
+        r##"panel = { frame = { radius = 6.0 } }"##,
+        r##"tokens = { type_scale = { title = 13.0 } }"##,
+        r##"palette = { bar = "#e4e7eb80", window = "#eef0f3", titlebar = "#dde1e6" }"##,
+    ] {
+        theme(old).unwrap_or_else(|e| panic!("{old}: {e:#}"));
+    }
+}
+
+#[test]
+fn a_theme_setting_that_means_nothing_is_refused_by_name() {
+    for (bad, named_in_error) in [
+        ("nonsense = 1", "nonsense"),
+        ("colors = { acent = \"#ffffff\" }", "colors.acent"),
+        ("colors = { accent = \"red\" }", "colors.accent"),
+        ("palette = { tnit = \"#ffffff\" }", "palette.tnit"),
+        ("radii = { panel = -1 }", "radii.panel"),
+    ] {
+        let error = format!("{:#}", theme(bad).unwrap_err());
+        assert!(error.contains(named_in_error), "{bad}: {error}");
+    }
+}

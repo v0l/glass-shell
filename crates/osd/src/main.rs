@@ -10,7 +10,6 @@ use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use glass_bench::Theme;
 use glass_bench::layer_run::{self, Anchor, Layer, LayerOptions, Margins, Options, Warm};
-use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::logging::REVISION;
@@ -190,19 +189,15 @@ fn place(run: &Run) -> Result<(Place, Theme)> {
 }
 
 fn layer(run: &Run) -> Result<LayerOptions> {
-    let (place, theme) = place(run)?;
-    let width = run.cx.settings.osd.width;
-    let gap = run.cx.settings.osd.margin;
-    let item = anchor::path().and_then(|p| anchor::read(&p));
-    let right = anchor::right_margin(item, width, gap);
-    log::info!("overlay {right} px from the right, volume item at {item:?}");
+    let (place, _) = place(run)?;
+    let length = run.cx.settings.osd.width;
+    let gap = i32::try_from(run.cx.settings.osd.margin).unwrap_or(i32::MAX);
     Ok(place.layer(LayerOptions {
         layer: Layer::Overlay,
-        anchor: Anchor::TOP | Anchor::RIGHT,
-        size: surface_size(&theme, width),
+        anchor: Anchor::RIGHT,
+        size: surface_size(length),
         margins: Margins {
-            top: i32::try_from(gap).unwrap_or(i32::MAX),
-            right,
+            right: gap,
             ..Margins::default()
         },
         ..LayerOptions::default()

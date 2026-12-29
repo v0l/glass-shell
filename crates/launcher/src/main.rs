@@ -14,6 +14,7 @@ use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme;
+use glass_shell::theme::size::PALETTE_DP;
 use launcher::apps::{Catalog, Env, scan};
 use launcher::launch::{Terminal, launch, plan, terminal};
 use launcher::matching::{Searchable, rank};
@@ -280,7 +281,7 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
 fn layer(size: (u32, u32)) -> LayerOptions {
     LayerOptions {
         layer: Layer::Overlay,
-        anchor: Anchor::TOP | Anchor::LEFT,
+        anchor: Anchor::empty(),
         size,
         keyboard: KeyboardInteractivity::Exclusive,
         ..LayerOptions::default()
@@ -300,8 +301,13 @@ fn show(
     accept: impl FnMut(&Choice) -> Result<(), String> + 'static,
 ) -> Result<Outcome> {
     let look = theme::look(&cx.settings.theme_text()?)?;
-    let size = surface_size(&look, cx.settings.launcher.width, shown.count, &shown.words);
-    let place = Place::Inset(theme::hanging_bleed(&look.theme));
+    let pinned = shown.rows.iter().any(|r| r.pin.is_some());
+    let width = match pinned {
+        true => cx.settings.launcher.width.max(PALETTE_DP as u32),
+        false => cx.settings.launcher.width,
+    };
+    let size = surface_size(&look, width, shown.count, &shown.words);
+    let place = Place::Inset(theme::bleed(&look.theme));
     let warm = Warm::default();
     let accept = Rc::new(RefCell::new(accept));
     let finished = app::or_software(software, |software| {
@@ -350,6 +356,12 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
                 false => a.generic.clone(),
             },
             search: Searchable::app(a),
+            pin: cx
+                .settings
+                .launcher
+                .pinned
+                .iter()
+                .position(|id| id.strip_suffix(".desktop").unwrap_or(id) == a.id),
         })
         .collect();
     let shown = Shown {
@@ -398,6 +410,7 @@ fn dmenu(cx: &Session, prompt: Option<String>, lines: Option<u32>, software: boo
                 lead: lead.to_string(),
                 title: title.replace('\t', "   "),
                 detail: String::new(),
+                pin: None,
             }
         })
         .collect();

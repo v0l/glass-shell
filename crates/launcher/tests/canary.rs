@@ -20,6 +20,7 @@ fn text_on_screen_never_reaches_the_log_even_at_trace() {
             title: "canary-title".into(),
             detail: "canary-detail".into(),
             search: Searchable::line(line),
+            pin: None,
         })
         .collect();
     let words = Words {

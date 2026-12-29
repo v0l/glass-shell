@@ -11,7 +11,7 @@ use glass_bench::widgets::{
 use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
-use glass_shell::theme::{Edge, Panel};
+use glass_shell::theme::{self, Panel};
 
 use crate::matching::{Searchable, rank};
 
@@ -29,6 +29,7 @@ pub struct Row {
     pub title: String,
     pub detail: String,
     pub search: Searchable,
+    pub pin: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +86,14 @@ fn row_id(item: usize) -> Id {
     Id::new("row").index(item as u32)
 }
 
+fn pin_id(item: usize) -> Id {
+    Id::new("pin").index(item as u32)
+}
+
+fn well_id(column: u32) -> Id {
+    Id::new("well").index(column)
+}
+
 fn chrome(m: &Metrics, words: &Words) -> f32 {
     let heading = match words.heading.is_empty() {
         true => 0.0,
@@ -107,21 +116,35 @@ struct Model {
     query: String,
     selected: usize,
     error: Option<String>,
+    pins: Vec<usize>,
+    split: usize,
+    room: usize,
 }
 
 impl Model {
+    fn arrange(&mut self) {
+        let found = rank(&self.search, &self.query);
+        self.split = match self.query.is_empty() {
+            true => self.pins.len().min(self.room),
+            false => 0,
+        };
+        let pinned = &self.pins[..self.split];
+        let rest = found.into_iter().filter(|i| !pinned.contains(i));
+        self.shown = pinned.iter().copied().chain(rest).collect();
+    }
+
     fn filter(&mut self, query: &str) -> bool {
         if query == self.query {
             return false;
         }
         self.query = query.to_string();
-        self.shown = rank(&self.search, query);
+        self.arrange();
         self.selected = 0;
         self.error = None;
         true
     }
 
-    fn screen(&self, t: &mut Tree, q: &Query, m: &Metrics, width: f32) {
+    fn screen(&self, t: &mut Tree, q: &Query, m: &Metrics, width: f32, page: usize) {
         t.col()
             .pad_xy(Space::None, Space::Xs)
             .gap(Space::Xs)
@@ -137,7 +160,8 @@ impl Model {
             t.label(error).wrap_lines(2).flex(1.0);
             t.end();
         }
-        if !self.words.heading.is_empty() {
+        let split = self.split;
+        if split == 0 && !self.words.heading.is_empty() {
             t.menu_title(&self.words.heading);
         }
         if self.shown.is_empty() {
@@ -149,35 +173,74 @@ impl Model {
             t.menu_column(MenuMark::None);
             t.label(&self.words.empty).dim().flex(1.0).wrap_lines(1);
             t.end();
+        } else if split == 0 {
+            self.all(t, q, m, width, 0);
         } else {
-            let count = self.shown.len();
-            let (lo, hi) = q.window(list(), count, m.row_h);
-            t.vlist(list(), count, m.row_h, (lo, hi)).flex(1.0);
-            for at in lo..hi {
-                let item = self.shown[at];
-                let row = &self.rows[item];
-                t.list_row(row_id(item))
-                    .h(m.row_h)
-                    .pad_xy(Space::Sm, Space::None)
-                    .gap(Space::Sm)
-                    .selected(at == self.selected);
-                t.menu_column(MenuMark::None);
-                if !row.lead.is_empty() {
-                    t.label(&row.lead).dim().wrap_lines(1);
+            let column = (width - m.space(Space::Sm) * 3.0) * 0.5;
+            t.row()
+                .pad_xy(Space::Sm, Space::None)
+                .gap(Space::Sm)
+                .flex(1.0)
+                .align(Align::Stretch);
+            for side in 0..2 {
+                t.list_row(well_id(side))
+                    .w(column)
+                    .pad(Space::None)
+                    .gap(Space::None)
+                    .passive();
+                t.col()
+                    .flex(1.0)
+                    .h(m.menu_row_h + m.row_h * page as f32)
+                    .gap(Space::None)
+                    .align(Align::Stretch);
+                if side == 0 {
+                    t.menu_title("Pinned");
+                    for at in 0..split {
+                        let item = self.shown[at];
+                        self.item(t, m, column, pin_id(item), at);
+                    }
+                } else {
+                    t.menu_title(&format!("All {}", self.words.heading.to_lowercase()));
+                    self.all(t, q, m, column, split);
                 }
-                t.label(&row.title).flex(1.0).wrap_lines(1);
-                if !row.detail.is_empty() {
-                    t.label(&row.detail)
-                        .dim()
-                        .wrap_lines(1)
-                        .max_w(width * DETAIL_SHARE);
-                }
+                t.end();
                 t.end();
             }
             t.end();
         }
         t.col().h(0.0);
         t.end();
+        t.end();
+    }
+
+    fn all(&self, t: &mut Tree, q: &Query, m: &Metrics, width: f32, split: usize) {
+        let count = self.shown.len() - split;
+        let (lo, hi) = q.window(list(), count, m.row_h);
+        t.vlist(list(), count, m.row_h, (lo, hi)).flex(1.0);
+        for at in split + lo..split + hi {
+            self.item(t, m, width, row_id(self.shown[at]), at);
+        }
+        t.end();
+    }
+
+    fn item(&self, t: &mut Tree, m: &Metrics, width: f32, id: Id, at: usize) {
+        let row = &self.rows[self.shown[at]];
+        t.list_row(id)
+            .h(m.row_h)
+            .pad_xy(Space::Sm, Space::None)
+            .gap(Space::Sm)
+            .selected(at == self.selected);
+        t.menu_column(MenuMark::None);
+        if !row.lead.is_empty() {
+            t.label(&row.lead).dim().wrap_lines(1);
+        }
+        t.label(&row.title).flex(1.0).wrap_lines(1);
+        if !row.detail.is_empty() {
+            t.label(&row.detail)
+                .dim()
+                .wrap_lines(1)
+                .max_w(width * DETAIL_SHARE);
+        }
         t.end();
     }
 }
@@ -200,20 +263,27 @@ impl Menu {
         let search: Vec<_> = rows.iter().map(|r| r.search.clone()).collect();
         let mut ui = Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0));
         ui.text.focus(u64::from(field().0), KeyboardHint::Text);
+        let mut pins: Vec<usize> = (0..rows.len()).filter(|i| rows[*i].pin.is_some()).collect();
+        pins.sort_by_key(|i| rows[*i].pin);
+        let mut model = Model {
+            shown: Vec::new(),
+            rows,
+            search,
+            words,
+            query: String::new(),
+            selected: 0,
+            error: None,
+            pins,
+            split: 0,
+            room: usize::MAX,
+        };
+        model.arrange();
         Menu {
             ui,
             nav: NavStack::new(0),
             keys: keys(),
             queue: Vec::new(),
-            model: Model {
-                shown: (0..search.len()).collect(),
-                rows,
-                search,
-                words,
-                query: String::new(),
-                selected: 0,
-                error: None,
-            },
+            model,
             page: 1,
             anchor,
             accept,
@@ -243,6 +313,10 @@ impl Menu {
 
     pub fn ui(&self) -> &Ui {
         &self.ui
+    }
+
+    pub fn pin_rect(&self, item: usize) -> Rect {
+        self.ui.responses.get(pin_id(item)).rect
     }
 
     pub fn row_rect(&self, item: usize) -> Rect {
@@ -291,11 +365,12 @@ impl Menu {
         let events = std::mem::take(batch);
         let m = Metrics::of(&self.ui.look.theme);
         let width = self.ui.scale.width_dp;
+        let page = self.page;
         let model = &mut self.model;
         let mut refiltered = false;
         let mut build = |t: &mut Tree, _: &Responses, q: &Query| {
             refiltered |= model.filter(q.field_text(field()));
-            model.screen(t, q, &m, width);
+            model.screen(t, q, &m, width, page);
         };
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut build);
         let text = self.ui.field_text(field()).to_string();
@@ -303,12 +378,9 @@ impl Menu {
         if refiltered {
             self.ui.scroll_to_row(list(), 0, m.row_h);
         }
-        let clicked = self
-            .model
-            .shown
-            .iter()
-            .copied()
-            .find(|i| self.ui.responses.get(row_id(*i)).clicked);
+        let clicked = self.model.shown.iter().copied().find(|i| {
+            self.ui.responses.get(row_id(*i)).clicked || self.ui.responses.get(pin_id(*i)).clicked
+        });
         if let Some(item) = clicked {
             self.ui.set_focus(field());
             self.choose(Choice::Item(item));
@@ -338,7 +410,9 @@ impl Menu {
         if to != at {
             self.model.selected = to;
             let row = Metrics::of(&self.ui.look.theme).row_h;
-            self.ui.scroll_to_row(list(), to, row);
+            if let Some(at) = to.checked_sub(self.model.split) {
+                self.ui.scroll_to_row(list(), at, row);
+            }
         }
     }
 
@@ -359,18 +433,16 @@ impl Menu {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let panel = Panel::fill(
-            p,
-            &theme,
-            factor,
-            translucent,
-            rect,
-            Edge::Hanging,
-            theme.ink,
-        );
+        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        if self.model.split > 0 {
+            for side in 0..2 {
+                let slot = self.ui.responses.get(well_id(side)).rect.scaled(factor);
+                theme::well(p, &theme, factor, slot, theme.radii.pill * factor);
+            }
+        }
         p.snapshot_backdrop();
         self.ui.paint(p);
-        panel.edge(p, &theme);
+        panel.ring(p, theme::named(&theme, "edge"));
     }
 }
 
@@ -388,6 +460,8 @@ impl WindowApp for Menu {
         let view = self.ui.scale.height_dp - chrome(&m, &self.model.words);
         let (page, anchor) = whole_row_anchor(self.anchor, m.row_h, view.max(m.row_h));
         self.page = page;
+        self.model.room = page;
+        self.model.arrange();
         self.ui.look.theme.spacing.scroll_anchor = anchor;
     }
 

@@ -15,10 +15,10 @@ use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{
-    LABEL_DP, TITLEBAR_DP, WINDOW_BUTTON_DP, WINDOW_CLOSE_DP, WINDOW_GAP_DP, WINDOW_ICON_DP,
+    LABEL_DP, SEAL_DP, WINDOW_BUTTON_DP, WINDOW_CLOSE_DP, WINDOW_GAP_DP, WINDOW_ICON_DP,
     WINDOW_NOTE_DP,
 };
-use glass_shell::theme::{self, Edge, Panel, hairline};
+use glass_shell::theme::{self, Panel};
 
 use crate::flow::{Flow, Note, Request, Secret};
 
@@ -54,6 +54,10 @@ pub fn cancel_button() -> Id {
 
 pub fn close_button() -> Id {
     Id::new("close")
+}
+
+fn seal_id() -> Id {
+    Id::new("seal")
 }
 
 fn lock_slot() -> Id {
@@ -117,28 +121,31 @@ pub fn surface_size(look: &Look, width: u32, request: &Request) -> (u32, u32) {
 
 fn screen(shown: &Shown, t: &mut Tree) {
     let request = shown.request;
-    t.col().align(Align::Stretch);
-    t.row()
-        .h(TITLEBAR_DP)
-        .pad_xy(Space::Sm, Space::None)
-        .align(Align::Center);
-    t.col().w(WINDOW_CLOSE_DP);
+    t.row().pad(Space::Sm).gap(Space::Sm).align(Align::Stretch);
+    t.list_row(seal_id()).w(SEAL_DP).pad(Space::Sm).passive();
+    t.col().flex(1.0).gap(Space::Md).align(Align::Center);
+    t.spacer().flex(1.0);
+    t.custom(lock_slot(), WINDOW_ICON_DP, WINDOW_ICON_DP);
+    for word in TITLE.split(' ') {
+        t.label(word).role(Role::Caption).dim().wrap_lines(1);
+    }
+    t.spacer().flex(1.0);
     t.end();
-    t.spacer().flex(1.0);
-    t.label(TITLE).role(Role::Title).wrap_lines(1);
-    t.spacer().flex(1.0);
+    t.end();
+    t.col()
+        .flex(1.0)
+        .pad(Space::Sm)
+        .gap(Space::Xs)
+        .align(Align::Stretch);
+    t.row().align(Align::Start).gap(Space::Sm);
+    t.label(&request.message)
+        .role(Role::Title)
+        .flex(1.0)
+        .wrap_lines(MESSAGE_LINES);
     t.button(close_button(), "\u{d7}")
         .w(WINDOW_CLOSE_DP)
         .h(WINDOW_CLOSE_DP);
     t.end();
-    t.row().pad(Space::Lg).gap(Space::Lg).align(Align::Start);
-    t.col().w(WINDOW_ICON_DP).align(Align::Center);
-    t.custom(lock_slot(), WINDOW_ICON_DP, WINDOW_ICON_DP);
-    t.end();
-    t.col().flex(1.0).gap(Space::Xs).align(Align::Stretch);
-    t.label(&request.message)
-        .role(Role::Title)
-        .wrap_lines(MESSAGE_LINES);
     if let Some(command) = &request.command {
         t.label(command).dim().wrap_lines(DETAIL_LINES);
     }
@@ -346,24 +353,16 @@ impl Prompt {
         let theme = self.ui.look.theme;
         let factor = self.ui.scale.factor;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let window = theme::named(&theme, "window");
-        let panel = Panel::fill(p, &theme, factor, translucent, rect, Edge::Around, window);
-        let bar = (TITLEBAR_DP * factor).round();
-        let title = Rect::new(0.0, 0.0, width, bar);
-        panel.stripe(p, title, theme::named(&theme, "titlebar"));
-        let rule = hairline(factor);
-        p.fill(
-            Rect::new(0.0, bar - rule, width, rule),
-            0.0,
-            theme::named(&theme, "titlebar_edge"),
-        );
+        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        let seal = self.ui.responses.get(seal_id()).rect.scaled(factor);
+        theme::well(p, &theme, factor, seal, theme.radii.card * factor);
         p.snapshot_backdrop();
         self.ui.paint(p);
         let slot = self.ui.responses.get(lock_slot()).rect.scaled(factor);
         if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
-            icon_fit(p, slot, lock, theme.accent);
+            icon_fit(p, slot, lock, theme.paper);
         }
-        panel.edge(p, &theme);
+        panel.ring(p, theme::named(&theme, "edge"));
     }
 }
 

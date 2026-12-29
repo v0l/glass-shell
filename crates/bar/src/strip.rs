@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use glass_bench::core::input::{Button, Event, LINE_PX, Point};
@@ -9,12 +8,13 @@ use glass_bench::render::TextureId;
 use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
 use glass_bench::{Color, Painter, Rect, Renderer, Scale};
-use glass_shell::anchor;
 use glass_shell::app::scale;
 use glass_shell::audio::Target;
 use glass_shell::config::BarSettings;
-use glass_shell::theme::size::{BAR_EDGE_DP, BAR_ICON_DP, WORKSPACE_DP};
-use glass_shell::theme::{self, hairline};
+use glass_shell::theme::size::{
+    BAR_ICON_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_TOP_DP, WORKSPACE_DP,
+};
+use glass_shell::theme::{self, Shadow, hairline};
 use jiff::Zoned;
 
 use crate::command::{Command, Runner};
@@ -29,6 +29,11 @@ use crate::tray::Art;
 const LOW_PERCENT: u32 = 20;
 const APPS: &str = "Applications";
 const TITLE_ROOM_DP: f32 = 80.0;
+const TITLE_SHARE: f32 = 0.3;
+
+fn title_id() -> Id {
+    Id::new("title")
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chip {
@@ -469,8 +474,6 @@ pub struct Strip {
     travel: f32,
     watch: Option<u64>,
     current: Vec<Chip>,
-    anchor: Option<PathBuf>,
-    anchored: f32,
     room: u32,
 }
 
@@ -500,32 +503,12 @@ impl Strip {
             travel: 0.0,
             watch: None,
             current: Vec::new(),
-            anchor: None,
-            anchored: 0.0,
             room: u32::MAX,
         }
     }
 
     pub fn room_below(&mut self, height: u32) {
         self.room = height;
-    }
-
-    pub fn anchor_at(&mut self, path: Option<PathBuf>) {
-        self.anchor = path;
-    }
-
-    fn publish(&mut self) {
-        let rect = self.rect(&Chip::Volume);
-        let from_right = self.ui.scale.width_dp - (rect.x + rect.w / 2.0);
-        if rect.w <= 0.0 || (from_right - self.anchored).abs() < 0.5 {
-            return;
-        }
-        if let Some(path) = &self.anchor {
-            match anchor::write(path, from_right) {
-                Ok(()) => self.anchored = from_right,
-                Err(e) => log::warn!("the volume overlay is not placed: {e:#}"),
-            }
-        }
     }
 
     pub fn chips(&self) -> &[Chip] {
@@ -541,7 +524,11 @@ impl Strip {
     }
 
     fn height(&self) -> f32 {
-        (self.ui.scale.height_dp - BAR_EDGE_DP).max(1.0)
+        BEAD_DP.min(self.ui.scale.height_dp - 2.0).max(1.0)
+    }
+
+    fn top(&self) -> f32 {
+        BEAD_TOP_DP.min(self.ui.scale.height_dp - self.height())
     }
 
     fn under(&self, at: Option<Point>) -> Option<Chip> {
@@ -684,7 +671,6 @@ impl Strip {
             .chain(model.right)
             .map(|s| s.chip)
             .collect();
-        self.publish();
     }
 
     fn title_fits(&self, model: &Model) -> bool {
@@ -707,18 +693,33 @@ impl Strip {
         height: f32,
         dt: f32,
     ) {
+        let top = self.top();
+        let room = self.ui.scale.width_dp * TITLE_SHARE;
         let pictures = &self.pictures;
         let mut tree = |t: &mut Tree, _: &Responses, _: &Query| {
+            t.col().align(Align::Stretch);
+            t.col().h(top);
+            t.end();
             t.row().align(Align::Start);
+            t.col().w(BAR_SIDE_DP);
+            t.end();
             for seen in &model.left {
                 chip_node(t, seen, height, false);
+                t.col().w(BEAD_GAP_DP);
+                t.end();
             }
-            t.row()
-                .flex(1.0)
-                .h(height)
-                .pad_xy(Space::Md, Space::None)
-                .align(Align::Center);
-            t.label(&model.title).dim().flex(1.0).wrap_lines(1);
+            t.row().flex(1.0).h(height).align(Align::Center);
+            if !model.title.is_empty() {
+                t.col().w(BEAD_GAP_DP);
+                t.end();
+                t.list_row(title_id())
+                    .h(height)
+                    .pad_xy(Space::Md, Space::None)
+                    .passive();
+                t.label(&model.title).dim().wrap_lines(1).max_w(room);
+                t.end();
+            }
+            t.spacer().flex(1.0);
             t.end();
             for seen in &model.right {
                 let has_picture = match &seen.chip {
@@ -727,8 +728,13 @@ impl Strip {
                     }
                     _ => false,
                 };
+                t.col().w(BEAD_GAP_DP);
+                t.end();
                 chip_node(t, seen, height, has_picture);
             }
+            t.col().w(BAR_SIDE_DP);
+            t.end();
+            t.end();
             t.end();
         };
         self.ui.frame(&mut self.nav, events, dt, meas, &mut tree);
@@ -775,11 +781,31 @@ impl Strip {
         let theme = self.ui.look.theme;
         let line = hairline(factor);
         let mut p = Painter::new(width, height);
-        p.fill(
+        let top = theme::named(&theme, "bar");
+        p.gradient(
             Rect::new(0.0, 0.0, width, height),
             0.0,
-            theme::named(&theme, "bar"),
+            top,
+            top.alpha(0.0),
+            90.0,
         );
+        let title = (self.ui.responses.get(title_id()).rect, false);
+        let chips = self
+            .chips
+            .iter()
+            .map(|c| (self.ui.responses.get(c.id()).rect, self.current.contains(c)));
+        for (slot, current) in chips.chain([title]) {
+            if slot.w <= 0.0 {
+                continue;
+            }
+            let area = slot.scaled(factor);
+            let body = match current {
+                true => theme.accent,
+                false => theme::named(&theme, "tint"),
+            };
+            let shadow = Some(Shadow::bead());
+            theme::lens(&mut p, &theme, factor, area, area.h * 0.5, body, shadow);
+        }
         p.snapshot_backdrop();
         self.ui.paint(&mut p);
         let state = self.hub.snapshot();
@@ -861,11 +887,6 @@ impl Strip {
                 | Chip::Memory => {}
             }
         }
-        p.fill(
-            Rect::new(0.0, height - line, width, line),
-            0.0,
-            theme::named(&theme, "bar_edge"),
-        );
         p
     }
 }

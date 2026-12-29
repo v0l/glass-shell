@@ -7,14 +7,13 @@ use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::{Painter, Rect, Renderer, TextAlign, TextStyle, Theme};
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{
-    OSD_DIGIT_EM, OSD_FRAME_DP, OSD_GAP_DP, OSD_ICON_DP, OSD_MUTED_ALPHA, OSD_PAD_DP,
+    OSD_CAPSULE_DP, OSD_GAP_DP, OSD_ICON_DP, OSD_MUTED_ALPHA, OSD_PAD_DP, OSD_TRACK_DP,
 };
-use glass_shell::theme::{self, Edge, Panel, hairline};
+use glass_shell::theme::{self, Panel, hairline};
 
 use crate::hub::Hub;
 use crate::state::Card;
 
-const VALUE_CHARS: usize = 4;
 const FULL: u32 = 100;
 
 const SUN: &str = "M12 7C14.760 7 17 9.240 17 12C17 14.760 14.760 17 12 17C9.240 17 7 14.760 7 12C7 9.240 9.240 7 12 7Z M11 1H13V5H11Z M11 19H13V23H11Z M1 11H5V13H1Z M19 11H23V13H19Z M3.500 4.900L4.900 3.500L7.700 6.300L6.300 7.700Z M16.300 17.700L17.700 16.300L20.500 19.100L19.100 20.500Z M19.100 3.500L20.500 4.900L17.700 7.700L16.300 6.300Z M6.300 16.300L7.700 17.700L4.900 20.500L3.500 19.100Z";
@@ -61,12 +60,11 @@ pub fn level(card: &Card) -> Option<Level> {
 }
 
 fn line(theme: &Theme) -> f32 {
-    (theme.type_scale.title * theme.type_scale.line_height).ceil()
+    (theme.type_scale.caption * theme.type_scale.line_height).ceil()
 }
 
-pub fn surface_size(theme: &Theme, width: u32) -> (u32, u32) {
-    let height = line(theme) + OSD_FRAME_DP * 2.0 + theme.slider.track_h * 0.5;
-    (width, height.ceil() as u32)
+pub fn surface_size(length: u32) -> (u32, u32) {
+    (OSD_CAPSULE_DP as u32, length)
 }
 
 pub fn paint(
@@ -92,70 +90,63 @@ fn paint_into(
     height: f32,
 ) {
     let rect = Rect::new(0.0, 0.0, width, height);
-    let panel = Panel::fill(p, theme, factor, translucent, rect, Edge::Around, theme.ink);
+    let panel = Panel::fill(p, theme, factor, translucent, rect);
     p.push_scale_about(0.0, 0.0, factor);
     let (w, h) = (width / factor, height / factor);
     if let Some(which) = icon(card) {
         let area = Rect::new(
+            (w - OSD_ICON_DP) * 0.5,
             OSD_PAD_DP,
-            (h - OSD_ICON_DP) * 0.5,
             OSD_ICON_DP,
             OSD_ICON_DP,
         );
         icon_fit(p, area, which, theme.paper);
     }
-    let left = OSD_PAD_DP + OSD_ICON_DP + OSD_GAP_DP;
     let row = line(theme);
-    let top = (h - row) * 0.5;
-    let (name, value) = words(card);
+    let (_, value) = words(card);
     let scale = theme.type_scale;
-    let style = TextStyle::new(scale.title, scale.bold, theme.paper)
+    let style = TextStyle::new(scale.caption, scale.bold, theme.paper)
         .lines(1)
-        .tabular();
-    let digits = value.chars().count().max(VALUE_CHARS) as f32;
-    let value_w = digits * scale.title * OSD_DIGIT_EM;
-    let value_x = (w - OSD_PAD_DP - value_w).max(left);
-    p.text(
-        value_x,
-        top,
-        &value,
-        style.width(value_w).align(TextAlign::Right),
-    );
-    let room = (value_x - OSD_GAP_DP - left).max(0.0);
-    match level(card) {
-        None => {
-            p.text(left, top, name, style.width(room));
+        .tabular()
+        .width(w)
+        .align(TextAlign::Center);
+    let value_y = h - OSD_PAD_DP - row;
+    p.text(0.0, value_y, &value, style);
+    if let Some(level) = level(card) {
+        let top = OSD_PAD_DP + OSD_ICON_DP + OSD_GAP_DP;
+        let room = (value_y - OSD_GAP_DP - top).max(0.0);
+        let track = Rect::new((w - OSD_TRACK_DP) * 0.5, top, OSD_TRACK_DP, room);
+        let rest = theme.paper.alpha(theme.slider.track_alpha);
+        p.fill(track, OSD_TRACK_DP * 0.5, rest);
+        let color = if level.muted {
+            theme.paper.alpha(OSD_MUTED_ALPHA)
+        } else {
+            theme::named(theme, "data1")
+        };
+        if level.fill > 0.0 {
+            let filled = (room * level.fill).max(OSD_TRACK_DP).min(room);
+            p.fill(
+                Rect::new(track.x, track.bottom() - filled, track.w, filled),
+                OSD_TRACK_DP * 0.5,
+                color,
+            );
         }
-        Some(level) => {
-            let track_h = theme.slider.track_h;
-            let track = Rect::new(left, (h - track_h) * 0.5, room, track_h);
-            let rest = theme.paper.alpha(theme.slider.track_alpha);
-            p.fill(track, track_h * 0.5, rest);
-            let color = if level.muted {
-                theme.paper.alpha(OSD_MUTED_ALPHA)
-            } else {
-                theme.accent
-            };
-            if level.fill > 0.0 {
-                let filled = (room * level.fill).max(track_h);
-                p.fill(
-                    Rect::new(track.x, track.y, filled, track_h),
-                    track_h * 0.5,
-                    color,
-                );
-            }
-            if let Some(mark) = level.full_mark {
-                let gap = hairline(factor) * 2.0 / factor;
-                p.fill(
-                    Rect::new(track.x + room * mark - gap * 0.5, track.y, gap, track_h),
-                    0.0,
-                    theme.ink,
-                );
-            }
+        if let Some(mark) = level.full_mark {
+            let gap = hairline(factor) * 2.0 / factor;
+            p.fill(
+                Rect::new(
+                    track.x,
+                    track.bottom() - room * mark - gap * 0.5,
+                    track.w,
+                    gap,
+                ),
+                0.0,
+                theme.ink,
+            );
         }
     }
     p.pop_transform();
-    panel.edge(p, theme);
+    panel.ring(p, theme::named(theme, "edge"));
 }
 
 pub struct Overlay {

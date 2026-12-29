@@ -199,10 +199,10 @@ fn daemon_status() -> Result<Option<(String, String, Option<Status>)>> {
 fn layer(width: u32, height: u32) -> LayerOptions {
     LayerOptions {
         layer: Layer::Overlay,
-        anchor: Anchor::TOP | Anchor::RIGHT,
+        anchor: Anchor::BOTTOM | Anchor::RIGHT,
         size: (width, height),
         margins: Margins {
-            top: EDGE_GAP,
+            bottom: EDGE_GAP,
             right: EDGE_GAP,
             ..Margins::default()
         },

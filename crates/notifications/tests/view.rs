@@ -263,8 +263,12 @@ fn every_text_and_control_stays_inside_the_surface() {
                 !(focus && card)
             })
             .collect();
+        let too_long = ["A very long", "and a body", "https://"];
         assert!(
-            left.len() <= 2 && left.iter().all(|f| f.kind() == FindingKind::Truncated),
+            left.iter().all(|f| f.kind() == FindingKind::Truncated
+                && f.labels()
+                    .iter()
+                    .all(|l| too_long.iter().any(|start| l.starts_with(start)))),
             "{width} at {scale}: {left:#?}"
         );
     }

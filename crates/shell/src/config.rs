@@ -70,6 +70,7 @@ pub struct LauncherSettings {
     pub width: u32,
     pub rows: u32,
     pub terminal: Vec<String>,
+    pub pinned: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,6 +110,7 @@ impl Default for Settings {
                 width: 320,
                 rows: 8,
                 terminal: Vec::new(),
+                pinned: Vec::new(),
             },
             bar: BarSettings {
                 height: 24,

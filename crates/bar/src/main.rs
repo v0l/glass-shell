@@ -15,7 +15,6 @@ use bar::strip::{Strip, clock_text};
 use bar::{CLIENT, desktop, icons, net, notes, power, system, todo, tray};
 use clap::{Parser, Subcommand};
 use glass_bench::layer_run::{self, Anchor, LayerOptions, Options, Target, Warm, Zone};
-use glass_shell::anchor;
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
 use glass_shell::config::BarSettings;
@@ -386,6 +385,28 @@ fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<
     );
     for line in lines {
         let text = match line {
+            Line::Tiles(tiles) => tiles
+                .iter()
+                .map(|t| {
+                    format!(
+                        "tile\t{}\t{}\t{}\t{} samples",
+                        t.name,
+                        t.value,
+                        t.sub,
+                        t.history.len()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Line::Segments { options, selected } => options
+                .iter()
+                .enumerate()
+                .map(|(i, (label, act))| {
+                    let marked = if selected == Some(i) { "marked" } else { "" };
+                    format!("segment\t{label}\t{marked}\t{act:?}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
             Line::Graph { values, .. } => format!(
                 "graph\t{} samples, last {}",
                 values.len(),
@@ -502,7 +523,6 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     std::thread::spawn(move || net::watch(net_hub));
     let runner = Runner::start(settings.clone(), runtime.handle().clone(), tray);
     let warm = Warm::default();
-    let anchor = anchor::path();
     app::or_software(software, |software| {
         let made = Rc::new(std::cell::Cell::new(false));
         let seen = made.clone();
@@ -520,7 +540,6 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
             software,
             ..Options::default()
         };
-        let anchor = anchor.clone();
         let done = layer_run::run(layer(settings.height), options, move |output| {
             seen.set(true);
             let popups = popups.clone();
@@ -532,7 +551,6 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
                 settings.clone(),
                 Box::new(move |request| popups.borrow_mut().toggle(request)),
             );
-            strip.anchor_at(anchor.clone());
             if let Some((_, height)) = output.and_then(|o| o.logical) {
                 strip.room_below(height.saturating_sub(settings.height));
             }

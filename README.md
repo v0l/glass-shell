@@ -83,7 +83,7 @@ In Hyprland: `exec-once = bar` and `bind = $mainMod, T, exec, bar toggle todo`. 
 
 ```toml
 [bar]
-height = 24
+height = 30
 clock = "%a %-d %b  %H:%M"
 volume_step = 2
 volume_max = 150
@@ -107,16 +107,17 @@ fan_dir = "/run/desktop-fans"
 level = "info"
 
 [launcher]
-width = 320                  # logical pixels
+width = 320                  # logical pixels, at least 580 when apps are pinned
 rows = 8
+pinned = []                  # desktop ids shown first, such as ["firefox", "Alacritty"]
 terminal = ["foot"]          # command prefix for terminal apps, else $TERMINAL or xdg-terminal-exec
 
 [auth]
 width = 460                  # password prompt, logical pixels
 
 [osd]
-width = 200                  # logical pixels
-margin = 4                   # gap under the bar
+width = 200                  # length of the volume capsule, logical pixels
+margin = 4                   # gap from the right edge
 timeout_ms = 1500
 backlight = ""               # device name, empty picks firmware, then platform, then raw
 
@@ -128,9 +129,29 @@ timeout_low = 5              # seconds, 0 stays; used when the sender asks for n
 timeout_normal = 8
 timeout_critical = 0
 
-[theme.colors]
-accent = "#1a5fb4"           # any glass_bench theme table
+[theme.colors]               # ink, paper, accent, on_accent
+accent = "#ffd68c"
+
+[theme.palette]              # "#rrggbb" or "#rrggbbaa"
+tint = "#0a1c22d1"           # also sheen, edge, line, well, bar, control, control_edge,
+                             # control_hover, muted, critical, data1, data2, data3
+
+[theme.radii]                # panel, row, field
+panel = 18
 ```
+
+`theme.tokens`, `theme.panel`, `theme.list_row` and `theme.text_input` from older versions are ignored with a warning.
+
+## Blur
+
+The surfaces are translucent and Hyprland blurs what is behind them. Add to `hyprland.conf`:
+
+```
+layerrule = blur on, match:namespace ^(bar|bar-panel|launcher|notifications|osd|auth-agent)$
+layerrule = ignore_alpha 0.5, match:namespace ^(bar|bar-panel|launcher|notifications|osd|auth-agent)$
+```
+
+`ignore_alpha` keeps shadows and dimming sharp. Without these rules the surfaces stay readable, only unblurred.
 
 Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the level and copies the log to stderr. Report problems in the repository's issues.
 

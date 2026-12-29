@@ -76,6 +76,11 @@ impl Entry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
+    Tiles(Vec<Tile>),
+    Segments {
+        options: Vec<(String, Act)>,
+        selected: Option<usize>,
+    },
     Graph {
         values: Vec<f32>,
         max: Option<f32>,
@@ -104,6 +109,33 @@ pub enum Line {
         today: Option<usize>,
     },
     Rule,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tile {
+    pub name: String,
+    pub value: String,
+    pub sub: String,
+    pub history: Vec<f32>,
+    pub second: Vec<f32>,
+    pub max: Option<f32>,
+    pub level: Option<f32>,
+}
+
+fn tile(name: &str, value: String, sub: String, history: &[u32]) -> Tile {
+    Tile {
+        name: name.into(),
+        value,
+        sub,
+        history: history.iter().map(|v| *v as f32).collect(),
+        second: Vec::new(),
+        max: Some(100.0),
+        level: None,
+    }
+}
+
+fn share(used: u64, total: u64) -> Option<f32> {
+    (total > 0).then(|| used as f32 / total as f32)
 }
 
 pub fn bytes_per_second(n: u64) -> String {
@@ -246,10 +278,6 @@ fn gibibytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
 }
 
-fn degrees(temp: Option<u32>) -> String {
-    temp.map_or(String::new(), |t| format!(", {t}°C"))
-}
-
 fn told<'a, T>(reading: &'a Reading<T>, waiting: &str) -> Result<&'a T, Vec<Line>> {
     match reading {
         Reading::Ready(v) => Ok(v),
@@ -263,48 +291,74 @@ fn stats(state: &State, settings: &BarSettings) -> Vec<Line> {
         Ok(s) => s,
         Err(lines) => return lines,
     };
-    let full = Some(100.0);
-    let mut lines = vec![
-        Line::Heading(format!("CPU {}%{}", s.cpu, degrees(s.cpu_temp))),
-        graph(&s.cpu_history, full),
-    ];
+    let temp = s.cpu_temp.map_or(String::new(), |t| format!("{t} °C"));
+    let mut cpu = tile("CPU", format!("{}%", s.cpu), temp, &s.cpu_history);
     if s.cpu_temp.is_some() {
-        lines.push(graph(&s.temp_history, full));
+        cpu.second = s.temp_history.iter().map(|v| *v as f32).collect();
     }
-    lines.push(Line::Heading(format!(
-        "Memory {} of {} GiB",
-        gibibytes(s.memory_used),
-        gibibytes(s.memory_total)
-    )));
-    lines.push(graph(&s.memory_history, full));
+    let mut memory = tile(
+        "Memory",
+        format!("{} GiB", gibibytes(s.memory_used)),
+        format!("of {} GiB", gibibytes(s.memory_total)),
+        &s.memory_history,
+    );
+    memory.level = share(s.memory_used, s.memory_total);
+    let mut tiles = vec![cpu, memory];
     for (at, gpu) in s.gpus.iter().enumerate() {
-        let watts = gpu.watts.map_or(String::new(), |w| format!(", {w} W"));
-        lines.push(Line::Heading(format!(
-            "GPU {at} {}%{}{watts}",
-            gpu.busy,
-            degrees(gpu.temp)
-        )));
-        lines.push(graph(&gpu.busy_history, full));
-        lines.push(Line::Note(format!(
-            "VRAM {} of {} GiB",
+        let mut sub: Vec<String> = Vec::new();
+        sub.extend(gpu.temp.map(|t| format!("{t} °C")));
+        sub.extend(gpu.watts.map(|w| format!("{w} W")));
+        sub.push(format!(
+            "VRAM {} / {} GiB",
             gibibytes(gpu.memory_used),
             gibibytes(gpu.memory_total)
-        )));
+        ));
+        let mut t = tile(
+            &format!("GPU {at}"),
+            format!("{}%", gpu.busy),
+            sub.join(", "),
+            &gpu.busy_history,
+        );
+        t.level = share(gpu.memory_used, gpu.memory_total);
+        tiles.push(t);
     }
     if let Some(fans) = &s.fans {
         let rpm: Vec<_> = fans.fan_rpm.values().map(u32::to_string).collect();
-        lines.push(Line::Heading(format!("Fans, case {}%", fans.case_pct)));
-        if !rpm.is_empty() {
-            lines.push(Line::Note(format!("{} rpm", rpm.join(" / "))));
-        }
-        for profile in PROFILES {
-            let command = Command::FanProfile {
-                profile: profile.into(),
-            };
-            lines.push(Line::Entry(
-                Entry::new(profile, Act::Run(command)).marked(profile == fans.profile),
-            ));
-        }
+        let sub = match rpm.is_empty() {
+            true => String::new(),
+            false => format!("{} rpm", rpm.join(" / ")),
+        };
+        tiles.push(tile(
+            "Fans",
+            format!("case {}%", fans.case_pct),
+            sub,
+            &s.case_history,
+        ));
+    }
+    if let Reading::Ready(net) = &state.network
+        && let Some(route) = net.route()
+    {
+        let down = bytes_per_second(route.down_per_s);
+        let sub = format!("down {down}, up {}", bytes_per_second(route.up_per_s));
+        let mut t = tile("Network", down, sub, &net.down_history);
+        t.second = net.up_history.iter().map(|v| *v as f32).collect();
+        t.max = None;
+        tiles.push(t);
+    }
+    let mut lines: Vec<Line> = tiles.chunks(2).map(|c| Line::Tiles(c.to_vec())).collect();
+    if let Some(fans) = &s.fans {
+        lines.push(Line::Segments {
+            options: PROFILES
+                .iter()
+                .map(|p| {
+                    let command = Command::FanProfile {
+                        profile: (*p).into(),
+                    };
+                    (p.to_string(), Act::Run(command))
+                })
+                .collect(),
+            selected: PROFILES.iter().position(|p| *p == fans.profile),
+        });
     }
     if !settings.system_monitor.is_empty() {
         lines.push(Line::Rule);

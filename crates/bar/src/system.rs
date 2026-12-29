@@ -50,6 +50,7 @@ pub struct Stats {
     pub cpu_history: Vec<u32>,
     pub temp_history: Vec<u32>,
     pub memory_history: Vec<u32>,
+    pub case_history: Vec<u32>,
 }
 
 impl Stats {
@@ -229,6 +230,9 @@ impl Sampler {
         next.gpus = gpus;
         let now = jiff::Timestamp::now().as_millisecond() as f64 / 1000.0;
         next.fans = read_fans(&self.fans, now);
+        if let Some(fans) = &next.fans {
+            push(&mut next.case_history, fans.case_pct);
+        }
         let memory = next.memory_percent();
         push(&mut next.cpu_history, next.cpu);
         push(&mut next.temp_history, next.cpu_temp.unwrap_or(0));

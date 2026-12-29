@@ -13,7 +13,7 @@ use glass_bench::{Painter, Rect, Renderer, Scale};
 use glass_shell::app::scale;
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{CARD_CLOSE_DP, CARD_STRIPE_DP};
-use glass_shell::theme::{self, Edge, HOVER_ALPHA, Panel};
+use glass_shell::theme::{self, HOVER_ALPHA, Panel};
 
 use crate::center::{DEFAULT_ACTION, Entry, Reason, Urgency};
 use crate::hub::{Hub, Wake};
@@ -303,17 +303,7 @@ impl View {
     fn paint_into(&mut self, p: &mut Painter, translucent: bool) {
         let factor = self.ui.scale.factor;
         let theme = self.ui.look.theme;
-        let card = |p: &mut Painter, rect: Rect| {
-            Panel::fill(
-                p,
-                &theme,
-                factor,
-                translucent,
-                rect,
-                Edge::Around,
-                theme.ink,
-            )
-        };
+        let card = |p: &mut Painter, rect: Rect| Panel::fill(p, &theme, factor, translucent, rect);
         let cards: Vec<(Panel, Rect, bool)> = self
             .shown
             .iter()
@@ -335,11 +325,11 @@ impl View {
         for (panel, _, hot) in &cards {
             match hot {
                 true => panel.ring(p, critical),
-                false => panel.edge(p, &theme),
+                false => panel.ring(p, theme::named(&theme, "edge")),
             }
         }
         if let Some(panel) = more {
-            panel.edge(p, &theme);
+            panel.ring(p, theme::named(&theme, "edge"));
         }
     }
 }

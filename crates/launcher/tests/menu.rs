@@ -49,6 +49,7 @@ fn rig(names: &[&str], rows: u32, width: u32, scale: f32, fail: Option<&'static 
             title: n.split_once('\t').map_or(*n, |p| p.1).into(),
             detail: "Application".into(),
             search: Searchable::line(n),
+            pin: None,
         })
         .collect();
     let taken = Rc::new(RefCell::new(Vec::new()));
@@ -147,13 +148,38 @@ fn the_pick_stays_on_screen_down_a_long_list_and_stops_at_the_end() {
 }
 
 #[test]
+fn pinned_apps_sit_in_their_own_column_and_are_not_listed_twice() {
+    let look = glass_shell::theme::look("").unwrap();
+    let (w, h) = surface_size(&look, 580, 4, &words());
+    let items: Rc<[Row]> = ["alpha", "beta", "gamma", "delta"]
+        .iter()
+        .map(|n| Row {
+            lead: String::new(),
+            title: n.to_string(),
+            detail: String::new(),
+            search: Searchable::line(n),
+            pin: (*n == "gamma").then_some(0),
+        })
+        .collect();
+    let mut menu = Menu::new(look, items, words(), Box::new(|_| Ok(())));
+    menu.resized(w, h, 1.0);
+    let mut meas = TextEngine::new(false);
+    for _ in 0..60 {
+        menu.step(&mut meas, 1.0 / 60.0);
+    }
+    assert_eq!(menu.shown(), [2, 0, 1, 3]);
+    assert!(menu.pin_rect(2).right() < menu.row_rect(0).x);
+    assert_eq!(menu.row_rect(2).w, 0.0);
+}
+
+#[test]
 fn the_menu_closes_on_a_click_outside() {
     use glass_bench::core::input::{Button, Event, Point};
     use glass_shell::popup::{Place, Placed};
     let r = rig(&["one"], 4, 400, 1.0, None);
     let (w, h) = r.px;
     let theme = glass_shell::theme::theme("").unwrap();
-    let bleed = glass_shell::theme::hanging_bleed(&theme);
+    let bleed = glass_shell::theme::bleed(&theme);
     let placed = Placed::new(r.menu, Place::Inset(bleed), &theme);
     let mut wrapped = glass_shell::popup::Dismissable::new(placed, Default::default());
     let (left, right) = (bleed.left as u32, bleed.right as u32);

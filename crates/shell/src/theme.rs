@@ -1,24 +1,33 @@
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result};
 use glass_bench::layer_run::Margins;
 use glass_bench::render::Item;
 use glass_bench::ui::effects::{Fx, Stack, SurfaceStyle, Tone};
 use glass_bench::ui::icons::Icon;
 use glass_bench::ui::look::{Look, Surface};
-use glass_bench::ui::theme::{Framed, corner};
+use glass_bench::ui::theme::{Framed, Insets, corner};
+
+use crate::overrides;
 use glass_bench::{Color, Painter, Rect, Theme};
 
-const DESKTOP: &str = include_str!("../theme.toml");
-
 pub mod size {
-    pub const BAR_EDGE_DP: f32 = 1.0;
+    pub const BEAD_DP: f32 = 24.0;
+    pub const BEAD_TOP_DP: f32 = 4.0;
+    pub const BEAD_GAP_DP: f32 = 3.0;
+    pub const BAR_SIDE_DP: f32 = 4.0;
+    pub const PANE_GAP_DP: f32 = 6.0;
+    pub const WELL_GAP_DP: f32 = 6.0;
+    pub const SEAL_DP: f32 = 132.0;
     pub const BAR_ICON_DP: f32 = 12.0;
     pub const WORKSPACE_DP: f32 = 21.0;
     pub const DAY_DP: f32 = 30.0;
+    pub const TILE_DP: f32 = 86.0;
+    pub const SEGMENTS_DP: f32 = 24.0;
+    pub const SYSTEM_PANEL_DP: f32 = 452.0;
+    pub const PALETTE_DP: f32 = 580.0;
     pub const DAY_ROW_DP: f32 = 21.0;
     pub const MONTH_ROW_DP: f32 = 26.0;
     pub const LABEL_DP: f32 = 66.0;
     pub const VALUE_DP: f32 = 34.0;
-    pub const TITLEBAR_DP: f32 = 26.0;
     pub const WINDOW_CLOSE_DP: f32 = 18.0;
     pub const WINDOW_ICON_DP: f32 = 40.0;
     pub const WINDOW_BUTTON_DP: f32 = 88.0;
@@ -27,16 +36,17 @@ pub mod size {
     pub const WINDOW_SCRIM: f32 = 0.45;
     pub const CARD_STRIPE_DP: f32 = 3.0;
     pub const CARD_CLOSE_DP: f32 = 14.0;
-    pub const OSD_PAD_DP: f32 = 8.0;
-    pub const OSD_ICON_DP: f32 = 12.0;
-    pub const OSD_GAP_DP: f32 = 8.0;
-    pub const OSD_FRAME_DP: f32 = 4.0;
+    pub const OSD_PAD_DP: f32 = 12.0;
+    pub const OSD_ICON_DP: f32 = 14.0;
+    pub const OSD_GAP_DP: f32 = 9.0;
+    pub const OSD_CAPSULE_DP: f32 = 40.0;
+    pub const OSD_TRACK_DP: f32 = 8.0;
     pub const OSD_MUTED_ALPHA: f32 = 0.35;
-    pub const OSD_DIGIT_EM: f32 = 0.8;
 }
 pub const HOVER_ALPHA: f32 = 0.08;
 pub const EDGE_GAP: i32 = 4;
 const HAIRLINE_DP: f32 = 1.0;
+const SHEEN_DP: f32 = 46.0;
 const FOCUS_DP: f32 = 2.0;
 const TRACK_ALPHA: f32 = 0.22;
 
@@ -82,13 +92,6 @@ pub fn bleed(theme: &Theme) -> Margins {
     }
 }
 
-pub fn hanging_bleed(theme: &Theme) -> Margins {
-    Margins {
-        top: 0,
-        ..bleed(theme)
-    }
-}
-
 pub fn panel_radius(theme: &Theme, factor: f32, translucent: bool, height: f32) -> f32 {
     if !translucent {
         return 0.0;
@@ -96,17 +99,63 @@ pub fn panel_radius(theme: &Theme, factor: f32, translucent: bool, height: f32) 
     corner(theme.frame_for(Framed::Panel).radius * factor, height * 0.5)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edge {
-    Around,
-    Hanging,
+#[derive(Clone, Copy, Debug)]
+pub struct Shadow {
+    pub blur: f32,
+    pub dy: f32,
+    pub alpha: f32,
+}
+
+impl Shadow {
+    pub fn pane(theme: &Theme) -> Shadow {
+        Shadow {
+            blur: theme.card.rest_shadow_blur,
+            dy: theme.card.rest_shadow_dy,
+            alpha: theme.card.rest_shadow_alpha,
+        }
+    }
+
+    pub fn bead() -> Shadow {
+        Shadow {
+            blur: 7.0,
+            dy: 2.0,
+            alpha: 0.35,
+        }
+    }
+}
+
+pub fn lens(
+    p: &mut Painter,
+    theme: &Theme,
+    factor: f32,
+    rect: Rect,
+    radius: f32,
+    body: Color,
+    shadow: Option<Shadow>,
+) {
+    if let Some(s) = shadow {
+        let color = Color::BLACK.alpha(s.alpha);
+        p.outer_shadow(rect, radius, s.blur * factor, color, (0.0, s.dy * factor));
+    }
+    p.fill(rect, radius, body);
+    let sheen = named(theme, "sheen");
+    let lit = Rect {
+        h: rect.h.min(SHEEN_DP * factor),
+        ..rect
+    };
+    p.gradient(lit, radius, sheen, sheen.alpha(0.0), 90.0);
+    p.ring(rect, radius, hairline(factor), named(theme, "edge"));
+}
+
+pub fn well(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {
+    p.fill(rect, radius, named(theme, "well"));
+    p.ring(rect, radius, hairline(factor), named(theme, "line"));
 }
 
 pub struct Panel {
     rect: Rect,
     radius: f32,
     factor: f32,
-    edge: Edge,
 }
 
 impl Panel {
@@ -116,25 +165,17 @@ impl Panel {
         factor: f32,
         translucent: bool,
         rect: Rect,
-        edge: Edge,
-        color: Color,
     ) -> Panel {
         let panel = Panel {
             rect,
             radius: panel_radius(theme, factor, translucent, rect.h),
             factor,
-            edge,
         };
-        if translucent {
-            let dy = theme.card.rest_shadow_dy * factor;
-            let shadow = Color::BLACK.alpha(theme.card.rest_shadow_alpha);
-            let blur = theme.card.rest_shadow_blur * factor;
-            p.outer_shadow(rect, panel.radius, blur, shadow, (0.0, dy));
-        }
-        p.fill(rect, panel.radius, color);
-        if edge == Edge::Hanging && panel.radius > 0.0 {
-            p.fill(Rect::new(rect.x, rect.y, rect.w, panel.radius), 0.0, color);
-        }
+        let (body, shadow) = match translucent {
+            true => (named(theme, "tint"), Some(Shadow::pane(theme))),
+            false => (theme.ink, None),
+        };
+        lens(p, theme, factor, rect, panel.radius, body, shadow);
         panel
     }
 
@@ -145,19 +186,7 @@ impl Panel {
     }
 
     pub fn ring(&self, p: &mut Painter, color: Color) {
-        let width = hairline(self.factor);
-        let mut rect = self.rect;
-        if self.edge == Edge::Hanging {
-            rect.y -= self.radius + width;
-            rect.h += self.radius + width;
-        }
-        p.push_clip(self.rect);
-        p.ring(rect, self.radius, width, color);
-        p.pop_clip();
-    }
-
-    pub fn edge(&self, p: &mut Painter, theme: &Theme) {
-        self.ring(p, named(theme, "edge"));
+        p.ring(self.rect, self.radius, hairline(self.factor), color);
     }
 }
 
@@ -177,8 +206,96 @@ pub fn radii_of(p: &Painter, rect: Rect) -> Vec<f32> {
 }
 
 pub fn theme(overrides: &str) -> Result<Theme> {
-    let base = Theme::from_toml(Theme::cinema(), DESKTOP).map_err(|e| anyhow!("theme: {e}"))?;
-    Theme::from_toml(base, overrides).map_err(|e| anyhow!("theme setting: {e}"))
+    let mut theme = lenses();
+    overrides::apply(&mut theme, overrides).context("theme setting")?;
+    Ok(theme)
+}
+
+fn lenses() -> Theme {
+    let mut t = Theme::cinema();
+    t.name = "lenses";
+    t.ink = Color::hex(0x0a1c22);
+    t.paper = Color::WHITE;
+    t.accent = Color::hex(0xffd68c);
+    t.on_accent = Color::hex(0x211503);
+    for (name, rgb, alpha) in [
+        ("tint", 0x0a1c22, 0.82),
+        ("sheen", 0xffffff, 0.05),
+        ("edge", 0xffffff, 0.24),
+        ("line", 0xffffff, 0.14),
+        ("well", 0x000000, 0.26),
+        ("bar", 0x000000, 0.28),
+        ("control", 0x000000, 0.26),
+        ("control_edge", 0x4a6066, 1.0),
+        ("control_hover", 0xffffff, 0.12),
+        ("muted", 0xd9ebe9, 1.0),
+        ("critical", 0xffc0ad, 1.0),
+        ("data1", 0x8fe6ff, 1.0),
+        ("data2", 0xffd08a, 1.0),
+        ("data3", 0xa5f0a0, 1.0),
+    ] {
+        t.palette.set(name, Color::hex(rgb).alpha(alpha));
+    }
+
+    t.radii.panel = 18.0;
+    t.radii.card = 16.0;
+    t.radii.pill = 12.0;
+    t.radii.track = 4.0;
+    t.radii.thumb = 6.0;
+    t.frames.panel.radius = Some(18.0);
+    t.frames.list_row.radius = Some(11.0);
+    t.frames.text_input.radius = Some(12.0);
+    t.frames.text_input.pad = Some(Insets::all(7.0));
+    t.frames.text_input.min_height = Some(24.0);
+
+    t.type_scale.tab = 12.0;
+    t.type_scale.button = 12.0;
+    t.type_scale.title = 12.0;
+    t.type_scale.hint = 12.0;
+    t.type_scale.caption = 11.0;
+    t.type_scale.display = 30.0;
+    t.type_scale.line_height = 1.3333;
+    t.type_scale.tabular = true;
+
+    t.spacing.tab_height = 22.0;
+    t.spacing.tab_pad = 14.0;
+    t.spacing.tab_gap = 8.0;
+    t.spacing.button_height = 22.0;
+    t.spacing.button_pad = 10.0;
+    t.spacing.pill_gap = 8.0;
+    t.spacing.small_radius = 10.0;
+    t.spacing.min_target = 16.0;
+
+    t.menu.row_h = 22.0;
+    t.menu.column_w = 11.0;
+    t.menu.mark_size = 11.0;
+    t.menu.mark_stroke = 1.5;
+    t.menu.separator_h = 7.0;
+    t.menu.separator_w = 1.0;
+    t.menu.separator_alpha = 0.18;
+
+    t.text.dim = 0.85;
+
+    t.slider.min_height = 16.0;
+    t.slider.thumb_d = 12.0;
+    t.slider.track_h = 4.0;
+    t.slider.track_alpha = 0.18;
+    t.slider.fill_alpha = 1.0;
+    t.slider.glow_alpha = 0.0;
+    t.slider.thumb_shadow_alpha = 0.45;
+
+    t.card.rest_shadow_blur = 20.0;
+    t.card.rest_shadow_alpha = 0.42;
+    t.card.rest_shadow_dy = 8.0;
+    t.card.progress_height = 6.0;
+
+    t.text_input.min_height = 24.0;
+    t.text_input.pad = 7.0;
+    t.text_input.radius = 12.0;
+    t.text_input.text_size = 12.0;
+
+    t.list.row_radius = 11.0;
+    t
 }
 
 fn fill(tone: Tone, a: f32) -> Stack {
@@ -212,7 +329,7 @@ pub fn button_style() -> SurfaceStyle {
         .hover(control("control_hover", "control_edge"))
         .focus(lined(
             fill(Tone::Named("control"), 1.0),
-            Tone::Paper,
+            Tone::Accent,
             FOCUS_DP,
         ))
         .pointer_focus(rest)
@@ -280,11 +397,8 @@ pub fn look(overrides: &str) -> Result<Look> {
     );
     look.set(
         Surface::Track,
-        SurfaceStyle::new(fill(Tone::Paper, TRACK_ALPHA)).active(fill(Tone::Accent, 1.0)),
+        SurfaceStyle::new(fill(Tone::Paper, TRACK_ALPHA)).active(fill(Tone::Named("data1"), 1.0)),
     );
-    look.set(
-        Surface::Thumb,
-        SurfaceStyle::new(control("control", "muted")),
-    );
+    look.set(Surface::Thumb, SurfaceStyle::new(fill(Tone::Paper, 1.0)));
     Ok(look)
 }

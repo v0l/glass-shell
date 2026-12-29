@@ -9,6 +9,7 @@ use glass_bench::layer_run::Warm;
 use glass_bench::layer_run::{
     Anchor, Flow, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Target, WindowApp,
 };
+use glass_bench::ui::effects::Tone;
 use glass_bench::ui::icons::Icon;
 use glass_bench::widgets::{
     Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
@@ -18,12 +19,15 @@ use glass_shell::app::{self, scale};
 use glass_shell::audio::Target as Sound;
 use glass_shell::config::BarSettings;
 use glass_shell::popup::{self, Closer, Content, Place};
-use glass_shell::theme::size::{DAY_DP, DAY_ROW_DP, LABEL_DP, MONTH_ROW_DP, VALUE_DP};
-use glass_shell::theme::{self, Edge, Panel};
+use glass_shell::theme::size::{
+    DAY_DP, DAY_ROW_DP, LABEL_DP, MONTH_ROW_DP, PANE_GAP_DP, SEGMENTS_DP, SYSTEM_PANEL_DP, TILE_DP,
+    VALUE_DP, WELL_GAP_DP,
+};
+use glass_shell::theme::{self, Panel};
 use jiff::civil::Date;
 
 use crate::command::{Command, Runner, spawn_program};
-use crate::panel::{Act, Kind, Line, View, lines};
+use crate::panel::{Act, Kind, Line, Tile, View, lines};
 use crate::state::{Hub, Shown, State, Wake};
 
 const DAYS: usize = 7;
@@ -31,6 +35,9 @@ const NAMES: [&str; DAYS] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 const GRAPH_DP: f32 = 34.0;
+const SPARK_DP: f32 = 30.0;
+const SECOND_DP: f32 = 10.0;
+const METER_DP: f32 = 5.0;
 const TODO_ROWS: f32 = 14.0;
 
 pub fn field_id() -> Id {
@@ -70,10 +77,16 @@ pub fn height_of(look: &Look, shown: &[Line]) -> u32 {
             Line::Month(_) => MONTH_ROW_DP,
             Line::Weekdays | Line::Week { .. } => DAY_ROW_DP,
             Line::Graph { .. } => GRAPH_DP,
+            Line::Tiles(_) => TILE_DP + WELL_GAP_DP,
+            Line::Segments { .. } => SEGMENTS_DP + WELL_GAP_DP,
             _ => m.menu_row_h,
         })
         .sum();
     (rows.max(m.menu_row_h) + m.space(Space::Xs) * 2.0).ceil() as u32
+}
+
+pub fn tile_id(at: usize, i: usize) -> Id {
+    line_id(at).index(i as u32 + 1)
 }
 
 fn day_cell(t: &mut Tree, id: Id, width: f32, text: &str, today: bool) {
@@ -105,6 +118,42 @@ fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
     for (at, line) in shown.iter().enumerate() {
         match line {
             Line::Heading(text) => t.menu_title(text),
+            Line::Tiles(tiles) => {
+                t.row()
+                    .h(TILE_DP + WELL_GAP_DP)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm);
+                let cell = (width - m.space(Space::Sm) * 3.0) * 0.5;
+                for (i, tile) in tiles.iter().enumerate() {
+                    tile_node(t, tile_id(at, i), cell, tile);
+                }
+                t.end();
+            }
+            Line::Segments { options, selected } => {
+                t.row()
+                    .h(SEGMENTS_DP + WELL_GAP_DP)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::None);
+                t.list_row(line_id(at))
+                    .flex(1.0)
+                    .h(SEGMENTS_DP)
+                    .pad(Space::None)
+                    .gap(Space::None)
+                    .passive();
+                for (i, (label, _)) in options.iter().enumerate() {
+                    t.list_row(tile_id(at, i))
+                        .flex(1.0)
+                        .h(SEGMENTS_DP)
+                        .pad(Space::None)
+                        .selected(*selected == Some(i));
+                    t.spacer().flex(1.0);
+                    t.label(label).wrap_lines(1);
+                    t.spacer().flex(1.0);
+                    t.end();
+                }
+                t.end();
+                t.end();
+            }
             Line::Graph { values, max } => {
                 t.row().h(GRAPH_DP).pad_xy(Space::Sm, Space::None);
                 t.sparkline(values, max.map(|m| (0.0, m)))
@@ -244,6 +293,40 @@ fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
         }
     }
     t.end();
+    t.end();
+    t.end();
+}
+
+fn tile_node(t: &mut Tree, id: Id, width: f32, tile: &Tile) {
+    t.list_row(id).w(width).h(TILE_DP).pad(Space::Sm).passive();
+    t.col().flex(1.0).gap(Space::None).align(Align::Stretch);
+    t.row().align(Align::Center);
+    t.label(&tile.name).wrap_lines(1);
+    t.spacer().flex(1.0);
+    t.label(&tile.value).role(Role::Title).wrap_lines(1);
+    t.end();
+    let range = tile.max.map(|m| (0.0, m));
+    let height = match tile.second.is_empty() {
+        true => SPARK_DP,
+        false => SPARK_DP - SECOND_DP,
+    };
+    if tile.history.is_empty() {
+        t.col().h(SPARK_DP);
+        t.end();
+    } else {
+        t.sparkline(&tile.history, range)
+            .h(height)
+            .tone(Tone::Named("data1"));
+    }
+    if !tile.second.is_empty() {
+        t.sparkline(&tile.second, range)
+            .h(SECOND_DP)
+            .tone(Tone::Named("data2"));
+    }
+    if let Some(level) = tile.level {
+        t.progress(level).h(METER_DP);
+    }
+    t.label(&tile.sub).role(Role::Caption).dim().wrap_lines(2);
     t.end();
     t.end();
 }
@@ -415,6 +498,13 @@ impl Popup {
                         }));
                     }
                 }
+                Line::Segments { options, .. } => {
+                    for (i, (_, act)) in options.iter().enumerate() {
+                        if answers.get(tile_id(at, i)).clicked {
+                            acts.push(act.clone());
+                        }
+                    }
+                }
                 Line::Month(_) => {
                     for (id, act) in [(previous_id(), Act::Month(-1)), (next_id(), Act::Month(1))] {
                         if answers.get(id).clicked {
@@ -457,18 +547,22 @@ impl Popup {
         let theme = self.ui.look.theme;
         let factor = self.ui.scale.factor;
         let rect = Rect::new(0.0, 0.0, width, height);
-        let panel = Panel::fill(
-            p,
-            &theme,
-            factor,
-            translucent,
-            rect,
-            Edge::Hanging,
-            theme.ink,
-        );
+        let panel = Panel::fill(p, &theme, factor, translucent, rect);
+        for (at, line) in self.shown.iter().enumerate() {
+            let wells: Vec<Id> = match line {
+                Line::Tiles(tiles) => (0..tiles.len()).map(|i| tile_id(at, i)).collect(),
+                Line::Segments { .. } => vec![line_id(at)],
+                _ => continue,
+            };
+            for id in wells {
+                let slot = self.ui.responses.get(id).rect;
+                let area = Rect::new(slot.x, slot.y, slot.w, slot.h).scaled(factor);
+                theme::well(p, &theme, factor, area, theme.radii.pill * factor);
+            }
+        }
         p.snapshot_backdrop();
         self.ui.paint(p);
-        panel.edge(p, &theme);
+        panel.ring(p, theme::named(&theme, "edge"));
     }
 }
 
@@ -666,6 +760,7 @@ impl Popups {
                 (DAY_DP * DAYS as f32 + m.space(Space::Sm) * 2.0).ceil() as u32 + 2
             }
             Kind::Menu(_) | Kind::Power => self.settings.menu_width,
+            Kind::System => self.settings.panel_width.max(SYSTEM_PANEL_DP as u32),
             _ => self.settings.panel_width,
         };
         let layer = LayerOptions {
@@ -674,6 +769,7 @@ impl Popups {
             size: (width, self.height(&request.kind, &content, request.room)),
             margins: Margins {
                 left: placement(request.center, width, request.bar_width),
+                top: PANE_GAP_DP as i32,
                 ..Margins::default()
             },
             keyboard: KeyboardInteractivity::Exclusive,
@@ -690,7 +786,7 @@ impl Popups {
         let (look, hub, runner) = (self.look, self.hub.clone(), self.runner.clone());
         let (settings, software) = (self.settings.clone(), self.software);
         let warm = self.warm.clone();
-        let place = Place::Inset(theme::hanging_bleed(&self.look.theme));
+        let place = Place::Inset(theme::bleed(&self.look.theme));
         let kind = request.kind;
         log::info!("open the {kind:?} panel on {}", request.output);
         let previous = self.drawing.take();

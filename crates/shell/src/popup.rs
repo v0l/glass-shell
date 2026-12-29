@@ -151,7 +151,7 @@ impl<A: Content> Placed<A> {
             app,
             place,
             backdrop: theme.ink,
-            shade: theme.paper,
+            shade: theme.ink,
             surface: (1, 1),
             factor: 1.0,
             opaque: false,

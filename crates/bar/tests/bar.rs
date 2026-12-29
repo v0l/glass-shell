@@ -8,7 +8,7 @@ use bar::desktop::{Desktop, Monitor, Workspace};
 use bar::net::{Interface, Kind as NetKind, Network};
 use bar::notes::Notes;
 use bar::panel::{Kind, Line, View};
-use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, today_id};
+use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, tile_id, today_id};
 use bar::power::{Battery, Flow};
 use bar::remote::PanelName;
 use bar::session::Power;
@@ -166,6 +166,7 @@ fn stats() -> Stats {
         cpu_history: vec![5, 12],
         temp_history: vec![50, 51],
         memory_history: vec![12, 13],
+        case_history: vec![30, 35],
     }
 }
 
@@ -765,8 +766,15 @@ fn the_network_panel_graphs_traffic_and_shows_bridges_on_request() {
 #[test]
 fn the_system_notification_and_fan_controls_run_their_commands() {
     let mut p = panel(Kind::System, 1.0);
-    let cool = p.entry("cool");
-    p.click(line_id(cool));
+    let segments = p.line(|l| matches!(l, Line::Segments { .. }));
+    let Line::Segments { options, .. } = &p.popup.shown()[segments] else {
+        unreachable!()
+    };
+    let cool = options
+        .iter()
+        .position(|(label, _)| label == "cool")
+        .unwrap();
+    p.click(tile_id(segments, cool));
     assert_eq!(
         p.ran(),
         [Command::FanProfile {
@@ -832,11 +840,11 @@ fn every_panel_and_tray_menu_closes_on_a_click_outside() {
         assert_eq!(p.popup.flow(), Run::Continue, "{kind:?}");
         let (w, h) = p.size;
         let theme = glass_shell::theme::theme("").unwrap();
-        let bleed = glass_shell::theme::hanging_bleed(&theme);
+        let bleed = glass_shell::theme::bleed(&theme);
         let placed = Placed::new(p.popup, Place::Inset(bleed), &theme);
         let mut wrapped = Dismissable::new(placed, Closer::default());
         let (left, right) = (bleed.left as u32, bleed.right as u32);
-        wrapped.resized(w + left + right, h + bleed.bottom as u32, 1.0);
+        wrapped.resized(w + left + right, h + (bleed.top + bleed.bottom) as u32, 1.0);
         click_outside(&mut wrapped, 2.0, 5.0);
         wrapped.placed.app.step(&mut p.meas, 1.0 / 60.0);
         assert_eq!(wrapped.flow(), Run::Exit, "{kind:?}");

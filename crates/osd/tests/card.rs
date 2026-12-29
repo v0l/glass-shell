@@ -42,7 +42,7 @@ fn every_card_audits_clean_at_desktop_and_narrow_widths() {
     let mut meas = TextEngine::new(false);
     for width in [Settings::default().osd.width, 280] {
         for factor in [1.0, 1.25, 2.0] {
-            let (w, h) = surface_size(&theme, width);
+            let (w, h) = surface_size(width);
             let px = ((w as f32 * factor).round(), (h as f32 * factor).round());
             let scale = Scale {
                 factor,
@@ -57,10 +57,7 @@ fn every_card_audits_clean_at_desktop_and_narrow_widths() {
                     assert!(radii.iter().all(|r| (*r > 0.0) == translucent), "{radii:?}");
                 }
                 let p = paint(&card, &theme, factor, false, px.0, px.1);
-                let (name, value) = words(&card);
-                if level(&card).is_none() {
-                    assert!(p.text_runs().contains(&name.to_string()));
-                }
+                let (_, value) = words(&card);
                 assert!(p.text_runs().contains(&value));
                 let screen = Screen::new(&p, scale).base(theme.ink);
                 let report = audit(&mut meas, &p, &screen);
