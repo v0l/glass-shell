@@ -19,6 +19,7 @@ pub mod size {
     pub const WELL_GAP_DP: f32 = 6.0;
     pub const SEAL_DP: f32 = 132.0;
     pub const BAR_ICON_DP: f32 = 12.0;
+    pub const ROW_ICON_DP: f32 = 16.0;
     pub const WORKSPACE_DP: f32 = 21.0;
     pub const DAY_DP: f32 = 30.0;
     pub const TILE_DP: f32 = 86.0;
@@ -264,20 +265,7 @@ fn lenses() -> Theme {
     t.paper = Color::WHITE;
     t.accent = Color::hex(0xffd68c);
     t.on_accent = Color::hex(0x211503);
-    for (name, rgb, alpha) in [
-        ("tint", 0x0a1c22, 0.82),
-        ("sheen", 0xffffff, 0.05),
-        ("well", 0x000000, 0.26),
-        ("shade", 0x000000, 0.35),
-        ("bar", 0x000000, 0.28),
-        ("control", 0x000000, 0.26),
-        ("control_hover", 0xffffff, 0.12),
-        ("muted", 0xd9ebe9, 1.0),
-        ("critical", 0xffc0ad, 1.0),
-        ("data1", 0x8fe6ff, 1.0),
-        ("data2", 0xffd08a, 1.0),
-        ("data3", 0xa5f0a0, 1.0),
-    ] {
+    for (name, rgb, alpha) in SWATCHES {
         t.palette.set(name, Color::hex(rgb).alpha(alpha));
     }
 
@@ -320,6 +308,10 @@ fn lenses() -> Theme {
 
     t.text.dim = 0.85;
 
+    t.glass.ring_alpha = 0.0;
+    t.glass.rim_top_alpha = 0.0;
+    t.glass.rim_bottom_alpha = 0.0;
+
     t.slider.min_height = 16.0;
     t.slider.thumb_d = 12.0;
     t.slider.track_h = 4.0;
@@ -342,6 +334,21 @@ fn lenses() -> Theme {
     t
 }
 
+const SWATCHES: [(&str, u32, f32); 12] = [
+    ("tint", 0x0a1c22, 0.82),
+    ("sheen", 0xffffff, 0.05),
+    ("well", 0x000000, 0.26),
+    ("shade", 0x000000, 0.35),
+    ("bar", 0x000000, 0.28),
+    ("control", 0x000000, 0.26),
+    ("control_hover", 0xffffff, 0.12),
+    ("muted", 0xd9ebe9, 1.0),
+    ("critical", 0xffc0ad, 1.0),
+    ("data1", 0x8fe6ff, 1.0),
+    ("data2", 0xffd08a, 1.0),
+    ("data3", 0xa5f0a0, 1.0),
+];
+
 fn fill(tone: Tone, a: f32) -> Stack {
     Stack::new().with(Fx::Fill { tone, a })
 }
@@ -359,21 +366,18 @@ fn ringed(stack: Stack) -> Stack {
     lined(stack, Tone::Accent, FOCUS_DP)
 }
 
-fn control(fill_name: &'static str) -> Stack {
-    fill(Tone::Named(fill_name), 1.0)
+fn swatch_fill(name: &'static str) -> Stack {
+    let alpha = SWATCHES.iter().find(|s| s.0 == name).map_or(1.0, |s| s.2);
+    fill(Tone::Named(name), alpha)
 }
 
 pub fn button_style() -> SurfaceStyle {
-    let rest = control("control");
+    let rest = swatch_fill("control");
     SurfaceStyle::new(rest)
-        .hover(control("control_hover"))
-        .focus(lined(
-            fill(Tone::Named("control"), 1.0),
-            Tone::Accent,
-            FOCUS_DP,
-        ))
+        .hover(swatch_fill("control_hover"))
+        .focus(lined(swatch_fill("control"), Tone::Accent, FOCUS_DP))
         .pointer_focus(rest)
-        .pressed(control("control_hover"))
+        .pressed(swatch_fill("control_hover"))
 }
 
 pub fn primary_style() -> SurfaceStyle {
@@ -417,7 +421,7 @@ pub fn pointer_look(overrides: &str) -> Result<Look> {
 pub fn look(overrides: &str) -> Result<Look> {
     let mut look = Look::from_theme(theme(overrides)?);
     let picked = fill(Tone::Accent, 1.0);
-    let field = control("control");
+    let field = swatch_fill("control");
     look.set(
         Surface::Pill,
         SurfaceStyle::new(Stack::new())
@@ -426,7 +430,7 @@ pub fn look(overrides: &str) -> Result<Look> {
     );
     look.set(
         Surface::Field,
-        SurfaceStyle::new(field).focus(ringed(fill(Tone::Named("control"), 1.0))),
+        SurfaceStyle::new(field).focus(ringed(swatch_fill("control"))),
     );
     look.set(
         Surface::Row,

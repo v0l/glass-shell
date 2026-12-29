@@ -11,16 +11,18 @@ use glass_bench::layer_run::{
     self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Options, Warm,
 };
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
+use glass_shell::icons;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Closer, Place};
 use glass_shell::theme;
-use glass_shell::theme::size::PALETTE_DP;
-use launcher::apps::{Catalog, Env, scan};
-use launcher::launch::{Terminal, launch, plan, terminal};
+use glass_shell::theme::size::{PALETTE_DP, ROW_ICON_DP};
+use launcher::apps::{App, Catalog, Env, scan};
+use launcher::launch::{Terminal, launch, plan, run_command, terminal};
 use launcher::matching::{Searchable, rank};
 use launcher::menu::{Accept, Choice, Menu, Outcome, Row, Words, surface_size};
 
 const NOTHING: u8 = 1;
+const RUN: &str = "Run a command";
 
 #[derive(Parser)]
 #[command(version, about = "App launcher and dmenu for glass-shell")]
@@ -65,6 +67,8 @@ enum Verb {
     Plan { id: String },
     #[command(about = "Start an app")]
     Launch { id: String },
+    #[command(about = "Run a command line with sh, like Shift+Enter")]
+    Run { line: String },
     #[command(about = "Show paths, settings, the terminal and skipped entries")]
     Check {
         #[arg(long, help = "Also map a blank overlay for a second and report it")]
@@ -93,6 +97,7 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Verb::Filter { query, dmenu }) => filter(&cx, &query, dmenu || cli.dmenu),
         Some(Verb::Plan { id }) => app_verb(&cx, &id, false),
         Some(Verb::Launch { id }) => app_verb(&cx, &id, true),
+        Some(Verb::Run { line }) => run_verb(&cx, &line),
         Some(Verb::Check { surface }) => check(&cx, surface, cli.software),
         Some(Verb::Config(verb)) => config(cx, verb),
     }?;
@@ -209,10 +214,34 @@ fn app_verb(cx: &Session, id: &str, start: bool) -> Result<u8> {
     Ok(0)
 }
 
+fn run_verb(cx: &Session, line: &str) -> Result<u8> {
+    let pid = run_command(line)?;
+    if cx.json {
+        out_json(&serde_json::json!({ "pid": pid }))?;
+    } else {
+        out(&format!("pid\t{pid}"))?;
+    }
+    Ok(0)
+}
+
+fn missing_icons(apps: &[App]) -> Vec<&str> {
+    apps.iter()
+        .filter(|a| {
+            let found = a
+                .icon
+                .as_deref()
+                .and_then(|name| icons::find_file(name, None, ROW_ICON_DP as u16));
+            found.is_none()
+        })
+        .map(|a| a.id.as_str())
+        .collect()
+}
+
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     let env = Env::read();
     let found = catalog(&env);
     let terminal = chosen_terminal(cx, &env);
+    let missing = missing_icons(&found.apps);
     let p = &cx.paths;
     if cx.json {
         out_json(&serde_json::json!({
@@ -228,6 +257,7 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             "apps": found.apps.len(),
             "skipped": found.skipped,
             "terminal": terminal,
+            "without_icon": missing,
         }))?;
     } else {
         out(&format!("revision\t{REVISION}"))?;
@@ -247,6 +277,10 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             None => out("terminal\tnone, set launcher.terminal")?,
         }
         out(&format!("apps\t{}", found.apps.len()))?;
+        out(&format!("icons\t{}", found.apps.len() - missing.len()))?;
+        for id in &missing {
+            out(&format!("no icon\t{id}"))?;
+        }
         for s in &found.skipped {
             out(&format!("skipped\t{}\t{}", s.file.display(), s.why))?;
         }
@@ -258,6 +292,7 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             heading: "Applications".into(),
             prompt: String::new(),
             empty: String::new(),
+            run: Some(RUN.into()),
         };
         let report = layer_run::probe(
             layer(surface_size(&look, launcher.width, launcher.rows, &words)),
@@ -362,6 +397,7 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
                 .pinned
                 .iter()
                 .position(|id| id.strip_suffix(".desktop").unwrap_or(id) == a.id),
+            icon: a.icon.clone(),
         })
         .collect();
     let shown = Shown {
@@ -370,6 +406,7 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
             heading: "Applications".into(),
             prompt: "Type to filter".into(),
             empty: "No apps match".into(),
+            run: Some(RUN.into()),
         },
         count: rows_shown(lines.unwrap_or(cx.settings.launcher.rows))?,
     };
@@ -381,6 +418,7 @@ fn apps_menu(cx: &Session, lines: Option<u32>, software: bool) -> Result<u8> {
             log::warn!("nothing to start, no app matches the typed text");
             Err("No app matches".into())
         }
+        Choice::Command(line) => run_command(line).map(|_| ()).map_err(|e| format!("{e:#}")),
     })?;
     Ok(match outcome {
         Outcome::Chosen(_) => 0,
@@ -411,6 +449,7 @@ fn dmenu(cx: &Session, prompt: Option<String>, lines: Option<u32>, software: boo
                 title: title.replace('\t', "   "),
                 detail: String::new(),
                 pin: None,
+                icon: None,
             }
         })
         .collect();
@@ -424,6 +463,7 @@ fn dmenu(cx: &Session, prompt: Option<String>, lines: Option<u32>, software: boo
             heading: String::new(),
             prompt: prompt.unwrap_or_else(|| "Filter".into()),
             empty: "No match. Enter prints what you typed".into(),
+            run: None,
         },
         count,
     };
@@ -438,7 +478,7 @@ fn dmenu(cx: &Session, prompt: Option<String>, lines: Option<u32>, software: boo
                     log::info!("chose line {i}");
                     input[*i].as_slice()
                 }
-                Choice::Typed(t) => {
+                Choice::Typed(t) | Choice::Command(t) => {
                     log::info!("chose the typed text");
                     t.as_bytes()
                 }

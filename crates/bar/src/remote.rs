@@ -1,14 +1,15 @@
 use std::sync::Arc;
 
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use clap::ValueEnum;
 use zbus::{Connection, connection, fdo};
 
 use crate::panel::Kind;
-use crate::state::Hub;
+use crate::state::{Hub, Lit};
 
-pub const NAME: &str = "io.github.v0l.GlassShell.Bar";
-pub const PATH: &str = "/io/github/v0l/GlassShell/Bar";
+pub use glass_shell::bar::{NAME, PATH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum PanelName {
@@ -45,6 +46,7 @@ impl PanelName {
 
 struct Bar {
     hub: Arc<Hub>,
+    lights: u64,
 }
 
 #[zbus::interface(name = "io.github.v0l.GlassShell.Bar")]
@@ -58,12 +60,34 @@ impl Bar {
         self.hub.update(|s| s.asked = Some(kind));
         Ok(())
     }
+
+    fn light(&mut self, panel: &str, millis: u32) -> fdo::Result<()> {
+        let panel = PanelName::from_str(panel, true).map_err(fdo::Error::InvalidArgs)?;
+        let kind = panel
+            .kind(None)
+            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
+        self.lights += 1;
+        let serial = self.lights;
+        log::debug!("light {panel:?} for {millis}ms");
+        let lit = (millis > 0).then_some(Lit { kind, serial });
+        self.hub.update(|s| s.lit = lit);
+        if millis > 0 {
+            let hub = self.hub.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(millis.into())).await;
+                hub.update(|s| {
+                    s.lit.take_if(|l| l.serial == serial);
+                });
+            });
+        }
+        Ok(())
+    }
 }
 
 pub async fn serve(hub: Arc<Hub>) -> Result<Connection> {
     connection::Builder::session()
         .context("find the session bus")?
-        .serve_at(PATH, Bar { hub })?
+        .serve_at(PATH, Bar { hub, lights: 0 })?
         .name(NAME)?
         .build()
         .await

@@ -1,21 +1,27 @@
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use glass_bench::core::input::{Event, KeyName};
 use glass_bench::core::keymap::{Dispatch, KeyMap, Mode};
 use glass_bench::core::nav::NavStack;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow, WindowApp};
+use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{
-    Align, Id, Look, Measurer, MenuMark, Metrics, Query, Responses, Space, Tree, Ui,
+    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Space, Tree, Ui,
 };
-use glass_bench::{Painter, Rect, Renderer, Scale};
+use glass_bench::{Color, Painter, Rect, Renderer, Scale, TextureId};
 use glass_shell::app::scale;
+use glass_shell::icons;
 use glass_shell::popup::Content;
+use glass_shell::theme::size::ROW_ICON_DP;
 use glass_shell::theme::{self, Panel};
 
 use crate::matching::{Searchable, rank};
 
 const DETAIL_SHARE: f32 = 0.4;
+const RUN_KEY: &str = "Shift+Enter";
 
 fn whole_row_anchor(anchor: f32, row: f32, view: f32) -> (usize, f32) {
     let rows = (view / row).floor().max(1.0);
@@ -30,12 +36,14 @@ pub struct Row {
     pub detail: String,
     pub search: Searchable,
     pub pin: Option<usize>,
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
     Item(usize),
     Typed(String),
+    Command(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +59,7 @@ pub struct Words {
     pub heading: String,
     pub prompt: String,
     pub empty: String,
+    pub run: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,6 +99,14 @@ fn pin_id(item: usize) -> Id {
     Id::new("pin").index(item as u32)
 }
 
+fn run_id() -> Id {
+    Id::new("run")
+}
+
+fn icon_id(item: usize) -> Id {
+    Id::new("icon").index(item as u32)
+}
+
 fn well_id(column: u32) -> Id {
     Id::new("well").index(column)
 }
@@ -99,7 +116,11 @@ fn chrome(m: &Metrics, words: &Words) -> f32 {
         true => 0.0,
         false => m.menu_row_h + m.space(Space::Xs),
     };
-    m.space(Space::Xs) * 4.0 + m.field_h + heading
+    let run = match words.run {
+        Some(_) => m.menu_row_h + m.space(Space::Xs),
+        None => 0.0,
+    };
+    m.space(Space::Xs) * 4.0 + m.field_h + heading + run
 }
 
 pub fn surface_size(look: &Look, width: u32, rows: u32, words: &Words) -> (u32, u32) {
@@ -119,6 +140,7 @@ struct Model {
     pins: Vec<usize>,
     split: usize,
     room: usize,
+    icons: bool,
 }
 
 impl Model {
@@ -173,6 +195,7 @@ impl Model {
             t.menu_column(MenuMark::None);
             t.label(&self.words.empty).dim().flex(1.0).wrap_lines(1);
             t.end();
+            t.spacer().flex(1.0);
         } else if split == 0 {
             self.all(t, q, m, width, 0);
         } else {
@@ -208,6 +231,13 @@ impl Model {
             }
             t.end();
         }
+        if let Some(run) = &self.words.run {
+            let row = MenuRow {
+                accel: RUN_KEY,
+                ..MenuRow::new(run)
+            };
+            t.menu_row(run_id(), row);
+        }
         t.col().h(0.0);
         t.end();
         t.end();
@@ -230,7 +260,11 @@ impl Model {
             .pad_xy(Space::Sm, Space::None)
             .gap(Space::Sm)
             .selected(at == self.selected);
-        t.menu_column(MenuMark::None);
+        if self.icons {
+            t.custom(icon_id(self.shown[at]), ROW_ICON_DP, ROW_ICON_DP);
+        } else {
+            t.menu_column(MenuMark::None);
+        }
         if !row.lead.is_empty() {
             t.label(&row.lead).dim().wrap_lines(1);
         }
@@ -245,6 +279,25 @@ impl Model {
     }
 }
 
+fn load_icon(name: &str, side: u32) -> Option<icons::Bitmap> {
+    let started = Instant::now();
+    let size = u16::try_from(side).unwrap_or(u16::MAX);
+    let Some(path) = icons::find_file(name, None, size) else {
+        log::warn!("no icon {name} in any theme");
+        return None;
+    };
+    match icons::from_file(&path, side) {
+        Ok(bitmap) => {
+            log::debug!("icon {name} read in {:?}", started.elapsed());
+            Some(bitmap)
+        }
+        Err(e) => {
+            log::warn!("icon {name}: {e:#}");
+            None
+        }
+    }
+}
+
 pub struct Menu {
     ui: Ui,
     nav: NavStack<u32>,
@@ -255,6 +308,7 @@ pub struct Menu {
     anchor: f32,
     accept: Accept,
     outcome: Option<Outcome>,
+    textures: HashMap<usize, Option<TextureId>>,
 }
 
 impl Menu {
@@ -265,7 +319,9 @@ impl Menu {
         ui.text.focus(u64::from(field().0), KeyboardHint::Text);
         let mut pins: Vec<usize> = (0..rows.len()).filter(|i| rows[*i].pin.is_some()).collect();
         pins.sort_by_key(|i| rows[*i].pin);
+        let icons = rows.iter().any(|r| r.icon.is_some());
         let mut model = Model {
+            icons,
             shown: Vec::new(),
             rows,
             search,
@@ -288,6 +344,7 @@ impl Menu {
             anchor,
             accept,
             outcome: None,
+            textures: HashMap::new(),
         }
     }
 
@@ -323,6 +380,59 @@ impl Menu {
         self.ui.responses.get(row_id(item)).rect
     }
 
+    pub fn run_rect(&self) -> Rect {
+        self.ui.responses.get(run_id()).rect
+    }
+
+    pub fn icon_rect(&self, item: usize) -> Rect {
+        self.ui.responses.get(icon_id(item)).rect
+    }
+
+    fn load_icons(&mut self, r: &mut Renderer) {
+        if !self.model.icons {
+            return;
+        }
+        let side = (ROW_ICON_DP * self.ui.scale.factor).round() as u32;
+        for item in self.model.shown.clone() {
+            if self.textures.contains_key(&item) || self.icon_rect(item).h <= 0.0 {
+                continue;
+            }
+            let texture = self.model.rows[item]
+                .icon
+                .as_deref()
+                .and_then(|name| load_icon(name, side))
+                .map(|b| r.create_texture(b.width, b.height, &b.rgba));
+            self.textures.insert(item, texture);
+        }
+    }
+
+    fn paint_icons(&self, p: &mut Painter, factor: f32) {
+        if !self.model.icons {
+            return;
+        }
+        for &item in &self.model.shown {
+            let slot = self.icon_rect(item);
+            if slot.h <= 0.0 {
+                continue;
+            }
+            let area = slot.scaled(factor);
+            match self.textures.get(&item).copied().flatten() {
+                Some(texture) => {
+                    let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
+                    p.image(texture, area, 0.0, whole, Color::WHITE);
+                }
+                None => {
+                    let theme = &self.ui.look.theme;
+                    let ink = match self.selected() == Some(item) {
+                        true => theme.on_accent,
+                        false => theme.paper,
+                    };
+                    icon_fit(p, area, Icon::Grid, ink.alpha(0.5));
+                }
+            }
+        }
+    }
+
     pub fn step(&mut self, meas: &mut dyn Measurer, dt: f32) {
         let mut batch = Vec::new();
         for event in std::mem::take(&mut self.queue) {
@@ -346,7 +456,11 @@ impl Menu {
                     match action {
                         Action::Down if key == KeyName::Tab && mods.shift => self.act(Action::Up),
                         Action::Accept if typed => {
-                            self.choose(Choice::Typed(self.model.query.clone()))
+                            let text = self.model.query.clone();
+                            self.choose(match self.model.words.run {
+                                Some(_) => Choice::Command(text),
+                                None => Choice::Typed(text),
+                            })
                         }
                         other => self.act(other),
                     }
@@ -384,6 +498,9 @@ impl Menu {
         if let Some(item) = clicked {
             self.ui.set_focus(field());
             self.choose(Choice::Item(item));
+        } else if self.ui.responses.get(run_id()).clicked {
+            self.ui.set_focus(field());
+            self.choose(Choice::Command(self.model.query.clone()));
         }
     }
 
@@ -442,12 +559,14 @@ impl Menu {
         }
         p.snapshot_backdrop();
         self.ui.paint(p);
+        self.paint_icons(p, factor);
     }
 }
 
 impl Content for Menu {
     fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32) {
         self.step(r, dt);
+        self.load_icons(r);
         self.paint_into(p, width, height, r.translucent());
     }
 }
@@ -470,6 +589,7 @@ impl WindowApp for Menu {
 
     fn frame(&mut self, r: &mut Renderer, dt: f32, width: f32, height: f32) -> Painter {
         self.step(r, dt);
+        self.load_icons(r);
         self.paint(width, height, r.translucent())
     }
 

@@ -154,6 +154,7 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         })),
         open: None,
         asked: None,
+        lit: None,
     }
 }
 

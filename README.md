@@ -20,7 +20,7 @@ cargo install --path crates/lock
 ```
 launcher                 # pick an app
 launcher --dmenu         # pick a line from stdin, exit 1 on cancel
-launcher --help          # headless commands: list, filter, plan, launch, check, config
+launcher --help          # headless commands: list, filter, plan, launch, run, check, config
 ```
 
 Type to filter, arrows or Tab to move, Enter to take, Esc to close. Shift+Enter takes the typed text in dmenu mode.

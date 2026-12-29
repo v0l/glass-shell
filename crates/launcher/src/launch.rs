@@ -54,6 +54,25 @@ pub fn plan(app: &App, terminal: Option<&Terminal>) -> Result<Plan> {
     })
 }
 
+pub fn command_plan(line: &str) -> Result<Plan> {
+    if line.trim().is_empty() {
+        bail!("Type a command first");
+    }
+    Ok(Plan {
+        argv: vec!["sh".into(), "-c".into(), line.into()],
+        dir: None,
+    })
+}
+
+pub fn run_command(line: &str) -> Result<u32> {
+    let ran = command_plan(line).and_then(|p| spawn(&p));
+    match &ran {
+        Ok(pid) => log::info!("ran a command as pid {pid}"),
+        Err(e) => log::error!("the command was not run: {e:#}"),
+    }
+    ran
+}
+
 pub fn spawn(plan: &Plan) -> Result<u32> {
     let program = &plan.argv[0];
     let mut command = Command::new(program);
@@ -98,6 +117,7 @@ mod tests {
             keywords: Vec::new(),
             exec: exec.iter().map(|s| s.to_string()).collect(),
             terminal,
+            icon: None,
             dir: None,
             file: PathBuf::new(),
         }

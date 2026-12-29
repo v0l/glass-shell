@@ -93,6 +93,10 @@ impl Closer {
 
 pub trait Content: WindowApp {
     fn draw(&mut self, r: &mut Renderer, dt: f32, p: &mut Painter, width: f32, height: f32);
+
+    fn wanted_size(&self) -> Option<(u32, u32)> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -171,6 +175,16 @@ impl<A: Content> Placed<A> {
         }
     }
 
+    fn follow_app(&mut self) {
+        if let Some(wanted) = self.app.wanted_size()
+            && let Place::Centred { size, .. } = &mut self.place
+            && *size != wanted
+        {
+            *size = wanted;
+            self.size_app();
+        }
+    }
+
     fn size_app(&mut self) {
         let inner = self.rect();
         self.app
@@ -207,6 +221,7 @@ impl<A: Content> WindowApp for Placed<A> {
             self.opaque = !r.translucent();
             self.size_app();
         }
+        self.follow_app();
         let inner = self.rect();
         let mut p = Painter::new(width, height);
         let whole = Rect::new(0.0, 0.0, width, height);

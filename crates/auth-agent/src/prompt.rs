@@ -6,9 +6,9 @@ use glass_bench::core::nav::NavStack;
 use glass_bench::core::text_focus::KeyboardHint;
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{FontSet, TextEngine};
-use glass_bench::ui::icons::icon_fit;
+use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{
-    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
+    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
 use glass_bench::{Painter, Rect, Renderer};
 use glass_shell::app::scale;
@@ -25,7 +25,10 @@ use crate::flow::{Flow, Note, Request, Secret};
 const MESSAGE_LINES: usize = 3;
 const DETAIL_LINES: usize = 2;
 const NOTE_LINES: usize = 2;
-const USER_COLUMNS: u32 = 2;
+const VALUE_LINES: usize = 6;
+const CLOSED: &str = "M8 5L18 12L8 19Z";
+const OPEN: &str = "M5 8H19L12 18Z";
+const ARROW_DP: f32 = 10.0;
 const TITLE: &str = "Authentication required";
 const LOCK: &str = "M12 1C15.500 1 18 3.500 18 7V10H21V23H3V10H6V7C6 3.500 8.500 1 12 1Z M12 4C10.300 4 9 5.300 9 7V10H15V7C15 5.300 13.700 4 12 4Z";
 
@@ -71,6 +74,44 @@ pub fn user_button(at: usize) -> Id {
     Id::new("user").index(at as u32)
 }
 
+pub fn user_field() -> Id {
+    Id::new("user-field")
+}
+
+fn user_menu() -> Id {
+    Id::new("user-menu")
+}
+
+fn user_list() -> Id {
+    Id::new("user-list")
+}
+
+pub fn details_button() -> Id {
+    Id::new("details")
+}
+
+fn arrow_slot() -> Id {
+    Id::new("arrow")
+}
+
+fn arrow(open: bool) -> Option<Icon> {
+    match open {
+        true => theme::custom_icon("glass-shell.open", OPEN),
+        false => theme::custom_icon("glass-shell.closed", CLOSED),
+    }
+}
+
+fn detail_id(at: usize) -> Id {
+    Id::new("detail").index(at as u32)
+}
+
+#[derive(Clone, Copy, Default)]
+struct View {
+    users: bool,
+    details: bool,
+    height: f32,
+}
+
 struct Shown<'a> {
     request: &'a Request,
     selected: usize,
@@ -78,10 +119,12 @@ struct Shown<'a> {
     note: Option<&'a str>,
     stopped: bool,
     ready: bool,
+    view: View,
 }
 
-fn shown(flow: &Flow) -> Shown<'_> {
+fn shown(flow: &Flow, view: View) -> Shown<'_> {
     Shown {
+        view,
         request: flow.request(),
         selected: flow.selected(),
         placeholder: match flow.asked() {
@@ -99,6 +142,10 @@ fn shown(flow: &Flow) -> Shown<'_> {
 }
 
 pub fn surface_size(look: &Look, width: u32, request: &Request) -> (u32, u32) {
+    sized(look, width, request, false)
+}
+
+fn sized(look: &Look, width: u32, request: &Request, details: bool) -> (u32, u32) {
     let mut ui = Ui::new(*look, scale(1, 1, 1.0));
     ui.scale = scale(width, u32::from(u16::MAX), 1.0);
     let sample = Shown {
@@ -108,8 +155,13 @@ pub fn surface_size(look: &Look, width: u32, request: &Request) -> (u32, u32) {
         note: None,
         stopped: false,
         ready: false,
+        view: View {
+            users: false,
+            details,
+            height: 0.0,
+        },
     };
-    let mut build = |t: &mut Tree, _: &Responses, _: &Query| screen(&sample, t);
+    let mut build = |t: &mut Tree, seen: &Responses, q: &Query| screen(&sample, t, seen, q);
     let mut engine = TextEngine::with_fonts(false, &FontSet::bundled());
     let meas: &mut dyn Measurer = &mut engine;
     ui.frame(&mut NavStack::new(0u32), &[], 0.0, meas, &mut build);
@@ -118,7 +170,7 @@ pub fn surface_size(look: &Look, width: u32, request: &Request) -> (u32, u32) {
     (width, height.ceil() as u32)
 }
 
-fn screen(shown: &Shown, t: &mut Tree) {
+fn screen(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
     let request = shown.request;
     t.row().pad(Space::Sm).gap(Space::Sm).align(Align::Stretch);
     t.list_row(seal_id()).w(SEAL_DP).pad(Space::Sm).passive();
@@ -153,17 +205,10 @@ fn screen(shown: &Shown, t: &mut Tree) {
     t.row().gap(Space::Sm).align(Align::Center);
     t.label("User").w(LABEL_DP).wrap_lines(1);
     if request.users.len() > 1 {
-        t.grid(USER_COLUMNS).gap(Space::Xs).flex(1.0);
-        for (at, user) in request.users.iter().enumerate() {
-            let chosen = at == shown.selected;
-            t.button(user_button(at), &user.name)
-                .selected(chosen)
-                .effects(match chosen {
-                    true => theme::primary_style(),
-                    false => theme::button_style(),
-                });
-        }
-        t.end();
+        let name = &request.users[shown.selected].name;
+        t.button(user_field(), name)
+            .flex(1.0)
+            .effects(theme::button_style());
     } else {
         t.label(&request.users[shown.selected].name)
             .flex(1.0)
@@ -177,18 +222,11 @@ fn screen(shown: &Shown, t: &mut Tree) {
         .flex(1.0);
     t.end();
     t.col().h(WINDOW_NOTE_DP).align(Align::Stretch);
-    match shown.note {
-        Some(text) => {
-            t.label(text).role(Role::Caption).wrap_lines(NOTE_LINES);
-        }
-        None => {
-            t.label(&format!("Details: {}", request.action))
-                .role(Role::Caption)
-                .dim()
-                .wrap_lines(NOTE_LINES);
-        }
+    if let Some(text) = shown.note {
+        t.label(text).role(Role::Caption).wrap_lines(NOTE_LINES);
     }
     t.end();
+    disclosure(shown, t);
     t.row().gap(Space::Sm);
     t.spacer().flex(1.0);
     t.button(cancel_button(), "Cancel")
@@ -210,6 +248,77 @@ fn screen(shown: &Shown, t: &mut Tree) {
     t.end();
     t.end();
     t.end();
+    if shown.view.users {
+        users(shown, t, seen, q);
+    }
+}
+
+fn disclosure(shown: &Shown, t: &mut Tree) {
+    let request = shown.request;
+    let open = shown.view.details;
+    let title = match open {
+        true => "Details".into(),
+        false => format!("Details: {}", request.action),
+    };
+    t.list_row(details_button())
+        .gap(Space::Xs)
+        .align(Align::Center);
+    t.custom(arrow_slot(), ARROW_DP, ARROW_DP);
+    t.label(&title)
+        .role(Role::Caption)
+        .dim()
+        .flex(1.0)
+        .wrap_lines(1);
+    t.end();
+    if !open {
+        return;
+    }
+    let action = ("action", request.action.as_str());
+    let pairs = request
+        .details
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()));
+    for (at, (key, value)) in std::iter::once(action).chain(pairs).enumerate() {
+        t.row().id(detail_id(at)).gap(Space::Sm).align(Align::Start);
+        let label = key.replace('_', " ");
+        t.label(&label)
+            .role(Role::Caption)
+            .dim()
+            .w(LABEL_DP)
+            .wrap_lines(2);
+        t.label(value)
+            .role(Role::Caption)
+            .flex(1.0)
+            .wrap_lines(VALUE_LINES);
+        t.end();
+    }
+}
+
+fn users(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
+    let users = &shown.request.users;
+    let m = t.metrics;
+    let anchor = seen.get(user_field()).rect;
+    let fit = ((shown.view.height - anchor.bottom() - m.space(Space::Sm)) / m.menu_row_h).floor();
+    let rows = (fit.max(1.0) as usize).min(users.len());
+    let (lo, hi) = q.window(user_list(), users.len(), m.menu_row_h);
+    t.menu(user_menu(), user_field());
+    t.panel().pad(Space::Xs).w(anchor.w);
+    t.vlist(user_list(), users.len(), m.menu_row_h, (lo, hi))
+        .h(m.menu_row_h * rows as f32);
+    for (at, user) in users.iter().enumerate().take(hi).skip(lo) {
+        let mark = match at == shown.selected {
+            true => MenuMark::Check(true),
+            false => MenuMark::None,
+        };
+        let row = MenuRow {
+            mark,
+            ..MenuRow::new(&user.name)
+        };
+        t.menu_row(user_button(at), row);
+    }
+    t.end();
+    t.end();
+    t.end();
 }
 
 pub struct Prompt {
@@ -218,6 +327,9 @@ pub struct Prompt {
     keys: KeyMap<Action>,
     queue: Vec<Event>,
     flow: Flow,
+    view: View,
+    size: Option<(u32, u32)>,
+    resize: bool,
 }
 
 impl Prompt {
@@ -231,7 +343,26 @@ impl Prompt {
             keys: keys(),
             queue: Vec::new(),
             flow,
+            view: View::default(),
+            size: None,
+            resize: false,
         }
+    }
+
+    pub fn users_open(&self) -> bool {
+        self.view.users
+    }
+
+    pub fn details_open(&self) -> bool {
+        self.view.details
+    }
+
+    fn toggle_details(&mut self) {
+        self.view.details = !self.view.details;
+        let width = self.ui.scale.width_dp.round() as u32;
+        let look = self.ui.look;
+        self.size = Some(sized(&look, width, self.flow.request(), self.view.details));
+        self.resize = true;
     }
 
     pub fn flow_state(&self) -> &Flow {
@@ -273,6 +404,7 @@ impl Prompt {
                     self.pass(meas, &mut batch, 0.0);
                     match action {
                         Action::Accept => self.accept(),
+                        Action::Cancel if self.view.users => self.view.users = false,
                         Action::Cancel => self.flow.dismiss(),
                         Action::NextUser => {
                             let count = self.flow.request().users.len();
@@ -323,7 +455,12 @@ impl Prompt {
     fn pass(&mut self, meas: &mut dyn Measurer, batch: &mut Vec<Event>, dt: f32) {
         let events = std::mem::take(batch);
         let flow = &self.flow;
-        let mut build = |t: &mut Tree, _: &Responses, _: &Query| screen(&shown(flow), t);
+        let view = View {
+            height: self.ui.scale.height_dp,
+            ..self.view
+        };
+        let mut build =
+            |t: &mut Tree, seen: &Responses, q: &Query| screen(&shown(flow, view), t, seen, q);
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut build);
         let clicked = |id| self.ui.responses.get(id).clicked;
         let user = (0..self.flow.request().users.len()).find(|&at| clicked(user_button(at)));
@@ -331,6 +468,9 @@ impl Prompt {
             clicked(cancel_button()) || clicked(close_button()),
             clicked(accept_button()),
         );
+        let opened = clicked(user_field());
+        let outside = self.ui.responses.get(user_menu()).cancelled;
+        let details = clicked(details_button());
         if cancel {
             self.flow.dismiss();
         } else if accept {
@@ -339,6 +479,14 @@ impl Prompt {
         } else if let Some(user) = user {
             self.ui.set_focus(field());
             self.select(user);
+            self.view.users = false;
+        } else if opened {
+            self.view.users = !self.view.users;
+        } else if details {
+            self.ui.set_focus(field());
+            self.toggle_details();
+        } else if outside {
+            self.view.users = false;
         }
     }
 
@@ -357,6 +505,27 @@ impl Prompt {
         theme::well(p, &theme, factor, seal, theme.radii.card * factor);
         p.snapshot_backdrop();
         self.ui.paint(p);
+        let drawn = |id| self.ui.responses.get(id).rect;
+        if let Some(icon) = arrow(self.view.details) {
+            let ink = match self.ui.responses.get(details_button()).hovered {
+                true => theme.on_accent,
+                false => theme.paper,
+            };
+            icon_fit(p, drawn(arrow_slot()).scaled(factor), icon, ink);
+        }
+        let field = drawn(user_field());
+        if field.w > 0.0
+            && let Some(icon) = arrow(true)
+        {
+            let inset = (field.h - ARROW_DP) * 0.5;
+            let at = Rect::new(
+                field.right() - inset - ARROW_DP,
+                field.y + inset,
+                ARROW_DP,
+                ARROW_DP,
+            );
+            icon_fit(p, at.scaled(factor), icon, theme.paper);
+        }
         let slot = self.ui.responses.get(lock_slot()).rect.scaled(factor);
         if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
             icon_fit(p, slot, lock, theme.paper);
@@ -369,11 +538,16 @@ impl Content for Prompt {
         self.step(r, dt);
         self.paint_into(p, width, height, r.translucent());
     }
+
+    fn wanted_size(&self) -> Option<(u32, u32)> {
+        self.size
+    }
 }
 
 impl WindowApp for Prompt {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
         self.ui.scale = scale(width, height, scale_factor);
+        self.resize = false;
     }
 
     fn input(&mut self, event: Event) {
@@ -390,7 +564,10 @@ impl WindowApp for Prompt {
     }
 
     fn needs_redraw(&self) -> bool {
-        !self.queue.is_empty() || !self.flow.inbox().is_empty() || self.ui.needs_redraw()
+        self.resize
+            || !self.queue.is_empty()
+            || !self.flow.inbox().is_empty()
+            || self.ui.needs_redraw()
     }
 
     fn flow(&self) -> Run {

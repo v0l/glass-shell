@@ -6,7 +6,6 @@ version.workspace = true
 [dependencies]
 glass-shell = { path = "../shell" }
 glass_bench.workspace = true
-glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "1e5711b7a621a3c8e3dbc5e13746b0d5b8476c1f" }
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true
@@ -21,8 +20,6 @@ zbus = { workspace = true, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 futures-lite = "2"
 tracing = { version = "0.1", features = ["log"] }
-freedesktop-icons = "0.4"
-image = { version = "0.25", default-features = false, features = ["png"] }
 wl-clipboard-rs = "0.9"
 sysinfo = { version = "0.40.5", default-features = false, features = ["component", "system"] }
 nvml-wrapper = "0.13"
@@ -32,6 +29,7 @@ xdg = "3"
 notifications = { version = "0.1.0", path = "../notifications" }
 
 [dev-dependencies]
+image.workspace = true
 glass_bench = { workspace = true, features = ["check"] }
 ksni = "0.3"
 tempfile = "3"

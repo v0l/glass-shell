@@ -1,8 +1,6 @@
-use std::path::{Path, PathBuf};
-
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result};
 use glass_bench::ui::icons::Icon;
-use glass_bench_svg::{SvgColor, SvgImage};
+pub use glass_shell::icons::{Bitmap, find_file, from_file};
 
 use crate::tray::{Art, Pixmap};
 
@@ -39,13 +37,6 @@ pub fn wifi() -> Option<Icon> {
     Icon::custom("glass-shell.wifi", WIFI, 24.0, 24.0).ok()
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Bitmap {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
 pub fn from_pixmaps(pixmaps: &[Pixmap], side: u32) -> Option<Bitmap> {
     let sized = |p: &Pixmap| {
         let (w, h) = (u32::try_from(p.width).ok()?, u32::try_from(p.height).ok()?);
@@ -67,57 +58,6 @@ pub fn from_pixmaps(pixmaps: &[Pixmap], side: u32) -> Option<Bitmap> {
         height,
         rgba,
     })
-}
-
-pub fn from_file(path: &Path, side: u32) -> Result<Bitmap> {
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("svg") => {
-            let svg = SvgImage::parse(&bytes, SvgColor::Own)
-                .map_err(|e| anyhow!("parse {}: {e}", path.display()))?;
-            let rgba = svg
-                .rasterise(side, side)
-                .map_err(|e| anyhow!("draw {}: {e}", path.display()))?;
-            Ok(Bitmap {
-                width: side,
-                height: side,
-                rgba,
-            })
-        }
-        Some("png") => {
-            let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-                .with_context(|| format!("decode {}", path.display()))?
-                .into_rgba8();
-            Ok(Bitmap {
-                width: image.width(),
-                height: image.height(),
-                rgba: image.into_raw(),
-            })
-        }
-        _ => bail!("{} is neither png nor svg", path.display()),
-    }
-}
-
-pub fn find_file(name: &str, theme_path: Option<&str>, side: u16) -> Option<PathBuf> {
-    let direct = Path::new(name);
-    if direct.is_absolute() {
-        return direct.exists().then(|| direct.to_path_buf());
-    }
-    if let Some(dir) = theme_path {
-        let found = ["png", "svg"]
-            .iter()
-            .map(|ext| Path::new(dir).join(format!("{name}.{ext}")))
-            .find(|p| p.exists());
-        if found.is_some() {
-            return found;
-        }
-    }
-    let theme = freedesktop_icons::default_theme_gtk();
-    let mut lookup = freedesktop_icons::lookup(name).with_size(side);
-    if let Some(theme) = &theme {
-        lookup = lookup.with_theme(theme);
-    }
-    lookup.find()
 }
 
 pub fn resolve(art: &Art, side: u32) -> Result<Bitmap> {
@@ -171,28 +111,5 @@ mod tests {
         for bad in [pixmap(0, 0), pixmap(-1, 4), pixmap(4, 3)] {
             assert_eq!(from_pixmaps(&[bad], 16), None);
         }
-    }
-
-    #[test]
-    fn png_and_svg_files_load_and_other_files_are_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let svg = dir.path().join("a.svg");
-        std::fs::write(
-            &svg,
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#f00"/></svg>"##,
-        )
-        .unwrap();
-        let drawn = from_file(&svg, 16).unwrap();
-        assert_eq!((drawn.width, drawn.rgba.len()), (16, 1024));
-        let png = dir.path().join("b.png");
-        image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 8, 7, 255]))
-            .save(&png)
-            .unwrap();
-        assert_eq!(from_file(&png, 16).unwrap().width, 4);
-        let xpm = dir.path().join("c.xpm");
-        std::fs::write(&xpm, "x").unwrap();
-        assert!(from_file(&xpm, 16).is_err());
-        let theme = dir.path().to_str().unwrap();
-        assert_eq!(find_file("b", Some(theme), 16), Some(png));
     }
 }

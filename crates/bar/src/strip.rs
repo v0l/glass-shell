@@ -357,6 +357,11 @@ fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> 
             }
         }
     }
+    if let Some(lit) = &state.lit {
+        for seen in right.iter_mut() {
+            seen.current |= seen.chip.shows(&lit.kind);
+        }
+    }
     Model { left, title, right }
 }
 
@@ -492,6 +497,10 @@ impl Strip {
 
     pub fn chips(&self) -> &[Chip] {
         &self.chips
+    }
+
+    pub fn current(&self) -> &[Chip] {
+        &self.current
     }
 
     pub fn ui(&self) -> &Ui {

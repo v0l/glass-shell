@@ -46,6 +46,15 @@ pub fn users(uids: &[u32], me: u32) -> (Vec<User>, usize) {
     (users, preferred)
 }
 
+fn sorted(details: &HashMap<zbus::Str<'_>, zbus::Str<'_>>) -> Vec<(String, String)> {
+    let mut pairs: Vec<_> = details
+        .iter()
+        .map(|(k, v)| (k.as_str().to_string(), v.as_str().to_string()))
+        .collect();
+    pairs.sort();
+    pairs
+}
+
 fn command(details: &HashMap<zbus::Str<'_>, zbus::Str<'_>>) -> Option<String> {
     ["command_line", "program"]
         .into_iter()
@@ -74,6 +83,7 @@ impl Handler for Desk {
                 action: request.action_id.as_str().to_string(),
                 message: request.message.as_str().to_string(),
                 command: command(&request.details),
+                details: sorted(&request.details),
                 cookie: Secret::new(request.cookie.as_str().to_string()),
                 users,
                 preferred,

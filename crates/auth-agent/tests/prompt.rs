@@ -3,12 +3,14 @@ use std::sync::{Arc, Mutex};
 use auth_agent::flow::{
     Conversation, Flow, Inbox, Message, Outcome, Report, Request, Secret, Signal, Start, User,
 };
-use auth_agent::prompt::{Prompt, accept_button, cancel_button, surface_size, user_button};
+use auth_agent::prompt::{
+    Prompt, accept_button, cancel_button, details_button, surface_size, user_button, user_field,
+};
 use glass_bench::core::input::{Button, Event, KeyName, Mods, Point};
 use glass_bench::layer_run::{Flow as Run, WindowApp};
 use glass_bench::render::{Item, TextEngine, TextMeasurer};
 use glass_shell::logging::Log;
-use glass_shell::popup::{Place, Placed};
+use glass_shell::popup::{Content, Place, Placed};
 use glass_shell::theme::{outlines, surface_radii};
 
 #[derive(Default)]
@@ -49,6 +51,10 @@ fn request(users: usize) -> Request {
         action: "org.example.canary-action".into(),
         message: "canary-message".into(),
         command: Some("/usr/bin/canary-command".into()),
+        details: vec![(
+            "command_line".into(),
+            "/usr/bin/canary-command --all".into(),
+        )],
         cookie: Secret::new("canary-cookie".into()),
         users: (0..users)
             .map(|i| User {
@@ -275,7 +281,10 @@ fn another_identity_restarts_with_an_empty_field() {
     let mut rig = Rig::new(2);
     rig.ask(false);
     rig.type_text("abc");
+    rig.click(user_field());
+    assert!(rig.prompt.users_open());
     rig.click(user_button(1));
+    assert!(!rig.prompt.users_open());
     assert_eq!(rig.helper.lock().unwrap().started, [1000, 1001]);
     assert_eq!(rig.prompt.typed(), 0);
     rig.key(KeyName::Tab);
@@ -306,12 +315,83 @@ fn the_prompt_is_rounded_only_on_a_translucent_surface() {
 }
 
 #[test]
+fn escape_closes_the_user_list_before_it_dismisses_the_prompt() {
+    let mut rig = Rig::new(3);
+    rig.ask(false);
+    rig.click(user_field());
+    let row = rig.prompt.ui().responses.get(user_button(2)).rect;
+    assert!(row.h > 0.0 && row.bottom() <= rig.size.1 as f32, "{row:?}");
+    assert_no_outline(&mut rig);
+    rig.key(KeyName::Escape);
+    assert!(!rig.prompt.users_open());
+    assert_eq!(rig.prompt.flow_state().outcome(), None);
+}
+
+#[test]
+fn details_open_grows_the_dialog_to_fit_what_polkit_sent() {
+    let mut rig = Rig::new(1);
+    rig.ask(false);
+    let closed = rig.size;
+    assert_eq!(rig.prompt.wanted_size(), None);
+    rig.click(details_button());
+    assert!(rig.prompt.details_open());
+    let (width, height) = rig.prompt.wanted_size().unwrap();
+    assert!(height > closed.1, "{height} from {closed:?}");
+    rig.size = (width, height);
+    rig.prompt.resized(width, height, 1.0);
+    rig.draw();
+    assert!(rig.drawn.iter().any(|t| t.contains("canary-command --all")));
+    let accept = rig.prompt.ui().responses.get(accept_button()).rect;
+    assert!(accept.bottom() <= height as f32, "{accept:?} in {height}");
+    assert_no_outline(&mut rig);
+}
+
+fn assert_no_outline(rig: &mut Rig) {
+    let (w, h) = rig.size;
+    let theme = glass_shell::theme::theme("").unwrap();
+    for translucent in [false, true] {
+        let p = rig.prompt.paint(w as f32, h as f32, translucent);
+        assert!(outlines(&p, &theme).is_empty());
+    }
+}
+
+#[test]
+fn a_hovered_button_stays_see_through_so_its_label_reads() {
+    let mut rig = Rig::new(2);
+    rig.ask(false);
+    let at = rig.prompt.ui().responses.get(user_field()).rect;
+    let (x, y) = at.center();
+    rig.prompt.input(Event::PointerMoved(Point { x, y }));
+    for _ in 0..30 {
+        rig.draw();
+    }
+    let (w, h) = rig.size;
+    let solid: Vec<_> = rig
+        .prompt
+        .paint(w as f32, h as f32, false)
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Quad(q, _) => Some(q),
+            _ => None,
+        })
+        .filter(|q| {
+            let [r, _, b, a] = q.c0;
+            q.rect == [at.x, at.y, at.w, at.h] && a > 0.5 && r > 0.5 && b > 0.5
+        })
+        .map(|q| q.c0)
+        .collect();
+    assert!(solid.is_empty(), "{solid:?}");
+}
+
+#[test]
 fn every_control_fits_inside_the_surface() {
     for (users, width) in [(1, 460), (3, 460), (7, 460), (1, 374), (3, 374), (7, 374)] {
         let mut rig = Rig::wide(users, width);
         rig.say(Signal::Error("a long message from a PAM module ".repeat(6)));
         rig.ask(false);
-        let buttons = (0..users).filter(|_| users > 1).map(user_button);
+        let buttons = (users > 1).then(user_field).into_iter();
+        let buttons = buttons.chain([details_button()]);
         for id in buttons.chain([cancel_button(), accept_button()]) {
             let r = rig.prompt.ui().responses.get(id).rect;
             assert!(

@@ -52,6 +52,14 @@ pub struct State {
     pub open: Option<Shown>,
     #[serde(skip)]
     pub asked: Option<Kind>,
+    #[serde(skip)]
+    pub lit: Option<Lit>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lit {
+    pub kind: Kind,
+    pub serial: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
