@@ -15,6 +15,7 @@ pub use glass_shell::bar::{NAME, PATH};
 pub enum PanelName {
     Calendar,
     Volume,
+    Battery,
     Network,
     System,
     Todo,
@@ -28,6 +29,7 @@ impl PanelName {
         Ok(match self {
             PanelName::Calendar => Kind::Calendar,
             PanelName::Volume => Kind::Volume,
+            PanelName::Battery => Kind::Battery,
             PanelName::Network => Kind::Network,
             PanelName::System => Kind::System,
             PanelName::Todo => Kind::Todo,

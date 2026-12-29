@@ -94,12 +94,12 @@ exec-once = notifications
 ```
 bar                      # one bar per output
 bar check                # what each item read; --surface also maps the bar
-bar panel volume         # the lines a panel shows: calendar, volume, network, system, todo, notifications, power, menu ADDRESS
+bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
-It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings, tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, hover the battery for the time left. On a narrow screen the system readings give way first.
+It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings, tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, click the battery for its state and time left. On a narrow screen the system readings give way first.
 
 The todo list is `~/.local/share/todo.txt`, one task per line, ticked ones starting with `x `. The notification button needs `notifications` running. NVIDIA readings come from NVML, AMD from sysfs, fan profiles from `fan_dir`.
 

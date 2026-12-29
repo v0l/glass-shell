@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -543,11 +544,59 @@ fn the_wheel_steps_workspaces_and_volume() {
     );
 }
 
+fn chip_kinds() -> BTreeSet<String> {
+    let source = include_str!("../src/strip.rs");
+    let (_, body) = source.split_once("pub enum Chip {\n").unwrap();
+    let (body, _) = body.split_once("\n}").unwrap();
+    body.lines()
+        .map(|l| l.trim().split(['(', ',']).next().unwrap().to_string())
+        .collect()
+}
+
 #[test]
-fn hovering_the_battery_shows_the_time_left() {
+fn hovering_no_bead_changes_the_size_place_or_words_of_any_bead() {
+    for scale in [1.0, 1.25] {
+        let mut b = bar(1280, scale, "A");
+        let chips = b.strip.chips().to_vec();
+        let on_the_bar: BTreeSet<String> = chips
+            .iter()
+            .map(|c| format!("{c:?}").split('(').next().unwrap().to_string())
+            .collect();
+        assert_eq!(on_the_bar, chip_kinds());
+        let look = |b: &mut Bar| {
+            let rects: Vec<_> = chips.iter().map(|c| b.strip.rect(c)).collect();
+            (rects, b.texts())
+        };
+        let still = look(&mut b);
+        for chip in &chips {
+            b.point(chip);
+            assert_eq!(look(&mut b), still, "hovering {chip:?} at {scale}");
+        }
+    }
+}
+
+#[test]
+fn clicking_the_battery_opens_a_panel_with_its_state_and_time_left() {
     let mut b = bar(1280, 1.0, "A");
-    b.point(&Chip::Battery);
-    assert!(b.texts().iter().any(|t| t == "21%  On battery  1h 1m left"));
+    b.click(&Chip::Battery, Button::Left);
+    let asked = b.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].kind, Kind::Battery);
+    let mut p = panel(Kind::Battery, 1.0);
+    let (w, h) = p.size;
+    let texts: Vec<String> = p
+        .popup
+        .paint(w as f32, h as f32, false)
+        .items
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Text(t) => Some(t.text.to_string()),
+            _ => None,
+        })
+        .collect();
+    for want in ["Battery 21%", "On battery", "1h 1m left"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
 }
 
 #[test]

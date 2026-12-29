@@ -80,6 +80,7 @@ impl Chip {
             (Chip::Apps, Kind::Apps)
             | (Chip::Network, Kind::Network)
             | (Chip::Volume, Kind::Volume)
+            | (Chip::Battery, Kind::Battery)
             | (Chip::Clock, Kind::Calendar)
             | (Chip::Gpu(_) | Chip::Cpu | Chip::Fans | Chip::Memory, Kind::System)
             | (Chip::Todo, Kind::Todo)
@@ -125,6 +126,7 @@ pub fn pressed(chip: &Chip, button: Button, state: &State) -> Option<Effect> {
                 target: Target::Sink(sink.name.clone()),
             }))
         }
+        (Chip::Battery, Left) => Some(Effect::Open(Kind::Battery)),
         (Chip::Clock, Left) => Some(Effect::Open(Kind::Calendar)),
         (Chip::Gpu(_) | Chip::Cpu | Chip::Fans | Chip::Memory, Left) => {
             Some(Effect::Open(Kind::System))
@@ -274,7 +276,7 @@ fn system_chips(state: &State, right: &mut Vec<Seen>) {
     right.push(Seen::new(Chip::Memory, text));
 }
 
-fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> Model {
+fn model(state: &State, output: &str, clock: String) -> Model {
     let mut left = vec![Seen::new(Chip::Apps, APPS).icon()];
     let mut title = String::new();
     if let Some(desktop) = state.desktop.ready() {
@@ -321,13 +323,7 @@ fn model(state: &State, output: &str, clock: String, hovered: Option<&Chip>) -> 
     }
     match &state.battery {
         Reading::Ready(Some(battery)) => {
-            let mut text = format!("{}%", battery.percent);
-            if hovered == Some(&Chip::Battery) {
-                text = format!("{text}  {}", battery.flow.words());
-                if let Some(remaining) = battery.remaining() {
-                    text = format!("{text}  {remaining}");
-                }
-            }
+            let text = format!("{}%", battery.percent);
             right.push(Seen::new(Chip::Battery, text).icon());
         }
         Reading::Failed(_) => right.push(Seen::new(Chip::Battery, "battery ?")),
@@ -644,13 +640,7 @@ impl Strip {
             self.pointer_event(event, &state);
         }
         self.answer(&state);
-        let hovered = self.under(self.pointer);
-        let mut model = model(
-            &state,
-            &self.output,
-            clock_text(&self.settings.clock, now),
-            hovered.as_ref(),
-        );
+        let mut model = model(&state, &self.output, clock_text(&self.settings.clock, now));
         let mut events: Vec<Event> = events
             .into_iter()
             .filter(|e| matches!(e, Event::PointerMoved(_) | Event::PointerLeft))
