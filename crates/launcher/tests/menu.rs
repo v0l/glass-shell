@@ -36,6 +36,7 @@ fn words() -> Words {
         heading: "Applications".into(),
         prompt: "Search apps".into(),
         empty: "No apps match".into(),
+        run: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn rig(names: &[&str], rows: u32, width: u32, scale: f32, fail: Option<&'static 
             detail: "Application".into(),
             search: Searchable::line(n),
             pin: None,
+            icon: None,
         })
         .collect();
     let taken = Rc::new(RefCell::new(Vec::new()));
@@ -159,6 +161,7 @@ fn pinned_apps_sit_in_their_own_column_and_are_not_listed_twice() {
             detail: String::new(),
             search: Searchable::line(n),
             pin: (*n == "gamma").then_some(0),
+            icon: None,
         })
         .collect();
     let mut menu = Menu::new(look, items, words(), Box::new(|_| Ok(())));
@@ -359,4 +362,90 @@ fn the_screen_audits_clean_at_desktop_scales_and_narrow() {
             assert!(left.is_empty(), "{width} at {scale} {query:?}: {left:#?}");
         }
     }
+}
+
+fn runner() -> Rig {
+    let mut r = rig(&NAMES, 8, 320, 1.0, None);
+    let look = glass_shell::theme::look("").unwrap();
+    let words = Words {
+        run: Some("Run a command".into()),
+        ..words()
+    };
+    let (w, h) = surface_size(&look, 320, 8, &words);
+    let rows: Rc<[Row]> = NAMES
+        .iter()
+        .map(|n| Row {
+            lead: String::new(),
+            title: n.to_string(),
+            detail: String::new(),
+            search: Searchable::line(n),
+            pin: None,
+            icon: Some("canary-icon".into()),
+        })
+        .collect();
+    let seen = r.taken.clone();
+    r.menu = Menu::new(
+        look,
+        rows,
+        words,
+        Box::new(move |c| {
+            seen.borrow_mut().push(c.clone());
+            Ok(())
+        }),
+    );
+    r.px = (w as f32, h as f32);
+    r.menu.resized(w, h, 1.0);
+    r.settle();
+    r
+}
+
+#[test]
+fn shift_enter_runs_the_typed_command_and_enter_picks_the_app() {
+    let mut r = runner();
+    r.typed("fire");
+    r.key_with(
+        KeyName::Enter,
+        Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    );
+    r.settle();
+    assert_eq!(r.taken(), vec![Choice::Command("fire".into())]);
+    let mut r = runner();
+    r.typed("fire");
+    r.key(KeyName::Enter);
+    r.settle();
+    assert_eq!(r.taken(), vec![Choice::Item(5)]);
+}
+
+#[test]
+fn the_run_row_and_the_app_icons_are_laid_out_inside_the_surface() {
+    let r = runner();
+    let run = r.menu.run_rect();
+    assert!(run.h > 0.0 && run.bottom() <= r.px.1, "{run:?}");
+    let icon = r.menu.icon_rect(0);
+    assert!(icon.w > 0.0 && icon.right() < r.menu.row_rect(0).right(), "{icon:?}");
+    assert!(r.menu.row_rect(7).bottom() <= run.y);
+}
+
+#[test]
+fn clicking_the_run_row_runs_the_typed_command() {
+    let mut r = runner();
+    r.typed("htop");
+    r.settle();
+    let at = r.menu.run_rect();
+    let at = glass_bench::core::input::Point {
+        x: at.x + at.w * 0.5,
+        y: at.y + at.h * 0.5,
+    };
+    r.menu.input(Event::PointerMoved(at));
+    for down in [true, false] {
+        r.menu.input(Event::PointerButton {
+            button: glass_bench::core::input::Button::Left,
+            down,
+        });
+        r.settle();
+    }
+    assert_eq!(r.taken(), vec![Choice::Command("htop".into())]);
 }

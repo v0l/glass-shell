@@ -13,6 +13,7 @@ pub struct App {
     pub keywords: Vec<String>,
     pub exec: Vec<String>,
     pub terminal: bool,
+    pub icon: Option<String>,
     pub dir: Option<PathBuf>,
     pub file: PathBuf,
 }
@@ -168,6 +169,7 @@ fn app(entry: &DesktopEntry, env: &Env) -> Result<App, String> {
             .collect(),
         exec,
         terminal: entry.terminal(),
+        icon: entry.icon().map(String::from),
         dir: entry.path().filter(|p| !p.is_empty()).map(PathBuf::from),
         file: entry.path.clone(),
     })

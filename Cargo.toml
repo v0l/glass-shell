@@ -12,6 +12,9 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
 log = "0.4"
+freedesktop-icons = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+glass_bench_svg = { git = "https://github.com/v0l/glass_bench", rev = "348b696bc15b04c1ab69f551eb18e09aed890e21" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

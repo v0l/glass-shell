@@ -21,12 +21,14 @@ fn text_on_screen_never_reaches_the_log_even_at_trace() {
             detail: "canary-detail".into(),
             search: Searchable::line(line),
             pin: None,
+            icon: None,
         })
         .collect();
     let words = Words {
         heading: String::new(),
         prompt: "canary-prompt".into(),
         empty: "canary-empty".into(),
+        run: None,
     };
     let (width, height) = surface_size(&look, 560, 4, &words);
     let mut menu = Menu::new(look, rows, words, Box::new(|_| Err("canary-error".into())));

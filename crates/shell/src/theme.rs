@@ -18,6 +18,7 @@ pub mod size {
     pub const WELL_GAP_DP: f32 = 6.0;
     pub const SEAL_DP: f32 = 132.0;
     pub const BAR_ICON_DP: f32 = 12.0;
+    pub const ROW_ICON_DP: f32 = 16.0;
     pub const WORKSPACE_DP: f32 = 21.0;
     pub const DAY_DP: f32 = 30.0;
     pub const TILE_DP: f32 = 86.0;
