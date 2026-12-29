@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::output::{OutputHandler, OutputInfo, OutputState};
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
@@ -14,7 +14,7 @@ struct Seen {
 #[derive(serde::Serialize)]
 pub struct Screen {
     pub name: String,
-    pub scale: i32,
+    pub scale: f64,
     pub size: Option<(i32, i32)>,
 }
 
@@ -45,7 +45,7 @@ pub fn compositor() -> Result<Compositor> {
         .filter_map(|output| seen.outputs.info(&output))
         .map(|info| Screen {
             name: info.name.clone().unwrap_or_default(),
-            scale: info.scale_factor,
+            scale: scale(&info),
             size: info.logical_size,
         })
         .collect();
@@ -53,6 +53,16 @@ pub fn compositor() -> Result<Compositor> {
         session_lock,
         outputs,
     })
+}
+
+fn scale(info: &OutputInfo) -> f64 {
+    let mode = info.modes.iter().find(|mode| mode.current);
+    match (mode, info.logical_size) {
+        (Some(mode), Some((width, height))) if width + height > 0 => {
+            f64::from(mode.dimensions.0 + mode.dimensions.1) / f64::from(width + height)
+        }
+        _ => f64::from(info.scale_factor),
+    }
 }
 
 impl OutputHandler for Seen {

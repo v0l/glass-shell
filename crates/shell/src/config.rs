@@ -224,7 +224,10 @@ impl Settings {
         if self.lock.width == 0 || self.lock.fingerprint_tries == 0 {
             bail!("lock.width and lock.fingerprint_tries must be at least 1");
         }
-        for (key, format) in [("lock.clock", &self.lock.clock), ("lock.date", &self.lock.date)] {
+        for (key, format) in [
+            ("lock.clock", &self.lock.clock),
+            ("lock.date", &self.lock.date),
+        ] {
             jiff::fmt::strtime::format(format, &jiff::Zoned::now())
                 .with_context(|| format!("{key} {format:?}"))?;
         }

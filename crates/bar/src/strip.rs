@@ -8,9 +8,9 @@ use glass_bench::render::TextureId;
 use glass_bench::ui::icons::{Icon, icon_fit};
 use glass_bench::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
 use glass_bench::{Color, Painter, Rect, Renderer, Scale};
-use glass_shell::clock::{clock_text, clock_wait_ms};
 use glass_shell::app::scale;
 use glass_shell::audio::Target;
+use glass_shell::clock::{clock_text, clock_wait_ms};
 use glass_shell::config::BarSettings;
 use glass_shell::theme::size::{
     BAR_ICON_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_TOP_DP, WORKSPACE_DP,

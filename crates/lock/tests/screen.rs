@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use glass_bench::Painter;
 use glass_bench::core::input::{Event, KeyName, Mods};
 use glass_bench::layer_run::{Flow, WindowApp};
 use glass_bench::render::TextEngine;
 use glass_shell::config::LockSettings;
 use glass_shell::pam::Secret;
+use glass_shell::theme::{hairline, radii_of};
 use lock::auth::{Check, Verdict};
 use lock::finger::Finger;
 use lock::screen::{Core, Inbox, Message, Screen, Shared, State, card};
@@ -183,6 +185,30 @@ fn only_a_matching_finger_unlocks() {
     assert_eq!(rig.state(), State::Open);
 }
 
+fn surface_radii_of(painted: &Painter, rect: glass_bench::Rect) -> f32 {
+    radii_of(painted, rect)[0]
+}
+
+#[test]
+fn a_failure_is_ringed_in_the_critical_colour() {
+    let look = glass_shell::theme::look("").unwrap();
+    let critical = look.theme.color("critical").unwrap();
+    let mut rig = Rig::new(1, right);
+    let ringed = |rig: &mut Rig| {
+        let rect = rig.screens[0].ui().responses.get(card()).rect;
+        let painted = rig.screens[0].paint(1280.0, 720.0);
+        let radius = surface_radii_of(&painted, rect);
+        let mut ring = Painter::new(1280.0, 720.0);
+        ring.ring(rect, radius, hairline(1.0), critical);
+        let ring = format!("{:?}", ring.items[0]);
+        painted.items.iter().any(|item| format!("{item:?}") == ring)
+    };
+    assert!(!ringed(&mut rig));
+    rig.enter(0, "nope");
+    rig.settle();
+    assert!(ringed(&mut rig));
+}
+
 #[test]
 fn the_card_sits_in_the_middle_of_each_output() {
     let mut rig = Rig::new(2, right);
@@ -192,7 +218,13 @@ fn the_card_sits_in_the_middle_of_each_output() {
         .zip([(1280.0, 720.0), (1920.0 / 1.25, 720.0 / 1.25)])
     {
         let rect = screen.ui().responses.get(card()).rect;
-        assert!((rect.x + rect.w / 2.0 - width / 2.0).abs() <= 1.0, "{rect:?}");
-        assert!((rect.y + rect.h / 2.0 - height / 2.0).abs() <= 1.0, "{rect:?}");
+        assert!(
+            (rect.x + rect.w / 2.0 - width / 2.0).abs() <= 1.0,
+            "{rect:?}"
+        );
+        assert!(
+            (rect.y + rect.h / 2.0 - height / 2.0).abs() <= 1.0,
+            "{rect:?}"
+        );
     }
 }

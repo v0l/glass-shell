@@ -131,20 +131,26 @@ async fn follow(tries: u32, post: &dyn Fn(Finger)) -> Result<()> {
         Some(Seen::Status(args.result.to_string(), args.done))
     });
     let login = LoginProxy::new(&connection).await?;
-    let sleeps = login.receive_prepare_for_sleep().await?.filter_map(|signal| {
-        let args = signal.args().ok()?;
-        Some(Seen::Sleep(args.start))
-    });
+    let sleeps = login
+        .receive_prepare_for_sleep()
+        .await?
+        .filter_map(|signal| {
+            let args = signal.args().ok()?;
+            Some(Seen::Sleep(args.start))
+        });
     let mut seen = std::pin::pin!(stream::or(sleeps, statuses));
     let mut left = tries;
     let (mut claimed, mut asleep) = (false, false);
     let mut refused = None;
+    let mut retrying = false;
     loop {
         if !claimed && !asleep {
             match start(&device).await {
                 Ok(()) => {
                     claimed = true;
-                    post(Finger::Ready { swipe });
+                    if !std::mem::take(&mut retrying) {
+                        post(Finger::Ready { swipe });
+                    }
                 }
                 Err(e) => {
                     let why = e.to_string();
@@ -176,7 +182,7 @@ async fn follow(tries: u32, post: &dyn Fn(Finger)) -> Result<()> {
             }
             Seen::Sleep(false) => {
                 log::info!("woke, using the fingerprint reader again");
-                (asleep, left) = (false, tries);
+                (asleep, left, retrying) = (false, tries, false);
             }
             Seen::Status(..) if !claimed => {}
             Seen::Status(result, done) => {
@@ -196,6 +202,7 @@ async fn follow(tries: u32, post: &dyn Fn(Finger)) -> Result<()> {
                             asleep = true;
                         } else {
                             post(Finger::NoMatch);
+                            retrying = true;
                         }
                     }
                     _ if !done => post(Finger::Again(result)),

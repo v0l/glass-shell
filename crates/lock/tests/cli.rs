@@ -73,7 +73,11 @@ impl Device {
     fn release(&self) {
         self.called("release");
     }
-    async fn verify_start(&self, _finger: &str, #[zbus(signal_emitter)] signals: SignalEmitter<'_>) {
+    async fn verify_start(
+        &self,
+        _finger: &str,
+        #[zbus(signal_emitter)] signals: SignalEmitter<'_>,
+    ) {
         self.called("start");
         let result = {
             let mut results = self.results.lock().unwrap();
@@ -156,7 +160,10 @@ fn an_enrolled_finger_that_matches_unlocks() {
         (code, out.as_str()),
         (Some(0), "Ready { swipe: false }\nMatched\n")
     );
-    assert_eq!(*calls.lock().unwrap(), ["claim", "start", "stop", "release"]);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["claim", "start", "stop", "release"]
+    );
 }
 
 #[test]
@@ -167,10 +174,66 @@ fn a_wrong_finger_is_retried_and_then_given_up() {
     let (code, out) = lock(home.path(), &bus, "finger");
     assert_eq!(code, Some(2));
     assert_eq!(out.matches("NoMatch").count(), 2, "{out}");
-    assert!(out.ends_with("Off(\"too many fingerprint tries\")\n"), "{out}");
+    assert_eq!(
+        out.matches("Ready").count(),
+        1,
+        "the refusal is replaced: {out}"
+    );
+    assert!(
+        out.ends_with("Off(\"too many fingerprint tries\")\n"),
+        "{out}"
+    );
     assert!(!out.contains("Matched"), "{out}");
-    let claims = calls.lock().unwrap().iter().filter(|c| **c == "claim").count();
+    let claims = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| **c == "claim")
+        .count();
     assert_eq!(claims, 3);
+}
+
+fn until(calls: &Calls, expected: &[&str]) {
+    let started = std::time::Instant::now();
+    while *calls.lock().unwrap() != expected {
+        let seen = calls.lock().unwrap().clone();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{seen:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn the_reader_is_released_for_sleep_and_claimed_again_on_wake() {
+    let (home, bus) = (tempfile::tempdir().unwrap(), bus());
+    let (fake, calls) = fprintd(&bus, &["right-index-finger"], &[]);
+    fake.request_name("org.freedesktop.login1").unwrap();
+    let mut command = Command::new(LOCK);
+    command.arg("finger").stdout(Stdio::null());
+    environment(&mut command, home.path(), &bus.address);
+    let mut child = command.spawn().unwrap();
+    let sleep = |start: bool| {
+        fake.emit_signal(
+            None::<&str>,
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+            "PrepareForSleep",
+            &start,
+        )
+        .unwrap();
+    };
+    until(&calls, &["claim", "start"]);
+    sleep(true);
+    until(&calls, &["claim", "start", "stop", "release"]);
+    sleep(false);
+    until(
+        &calls,
+        &["claim", "start", "stop", "release", "claim", "start"],
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 #[test]
@@ -263,7 +326,10 @@ fn pam_accepts_only_the_right_password_and_never_logs_it() {
         assert_eq!(done.status.code(), Some(code), "{out}{err}");
         assert_eq!(out, format!("glass-shell-lock\t{said}\n"), "{err}");
         let log = logs(home.path());
-        assert!(log.contains("PAM glass-shell-lock: authenticating"), "{log}");
+        assert!(
+            log.contains("PAM glass-shell-lock: authenticating"),
+            "{log}"
+        );
         for text in [log.as_str(), &out, &err] {
             assert!(!text.contains(CANARY), "the password leaked: {text}");
         }

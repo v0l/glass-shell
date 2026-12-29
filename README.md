@@ -4,7 +4,7 @@ A desktop shell for Hyprland, in Rust on [glass_bench](https://github.com/v0l/gl
 
 ## Build and install
 
-Needs a Rust toolchain, the libwayland, libxkbcommon, libpolkit-agent-1 and libpolkit-gobject-1 development packages (`libpolkit-agent-1-dev libpolkit-gobject-1-dev` on Debian), and a compositor with the wlr layer shell.
+Needs a Rust toolchain, the libwayland, libxkbcommon, libpolkit-agent-1, libpolkit-gobject-1 and PAM development packages (`libpolkit-agent-1-dev libpolkit-gobject-1-dev libpam0g-dev` on Debian), and a compositor with the wlr layer shell.
 
 ```
 cargo install --path crates/launcher
@@ -12,6 +12,7 @@ cargo install --path crates/bar
 cargo install --path crates/osd
 cargo install --path crates/notifications
 cargo install --path crates/auth-agent
+cargo install --path crates/lock
 ```
 
 ## Run
@@ -40,6 +41,29 @@ exec-once = auth-agent
 ```
 
 It asks whatever PAM asks, so fingerprint works when `/etc/pam.d/polkit-1` has it. Enter sends, Esc cancels, Tab switches user. `auth-agent check` shows the session and the PAM lines, `auth-agent --headless` answers requests on the terminal, one line per answer, and `auth-agent config` works like the launcher's.
+
+## Lock screen
+
+`lock` locks every output and unlocks with your password or an enrolled finger (`fprintd-enroll`). Try `lock check` first: it prints the PAM service, the reader, the enrolled fingers and the outputs, without locking. `lock auth` checks a password from stdin and `lock finger` waits for a finger, also without locking.
+
+Wire it to swayidle in place of swaylock. `-f` returns once the screens are covered, so the lock is up before sleep:
+
+```
+exec-once = swayidle -w timeout 600 'lock -f' before-sleep 'lock -f' lock 'lock -f'
+```
+
+The PAM service is `lock.pam_service`, or else the first of `glass-shell-lock`, `swaylock`, `hyprlock` and `login` that does not use `pam_fprintd`, since `lock` talks to fprintd itself.
+
+### A stuck lock
+
+If `lock` crashes the session stays locked. Switch to another terminal with Ctrl+Alt+F3, log in, and start a new lock screen, then switch back and enter your password:
+
+```sh
+hyprctl --instance 0 keyword misc:allow_session_lock_restore 1
+hyprctl --instance 0 dispatch exec "$HOME/.cargo/bin/lock"
+```
+
+Put `misc { allow_session_lock_restore = true }` in `hyprland.conf` to skip the first line. `loginctl terminate-session <id>` (ids from `loginctl`) ends the session instead, losing open work. The log is `~/.local/share/glass-shell/logs/lock_rCURRENT.log`.
 
 ## Overlay
 
@@ -156,6 +180,8 @@ layerrule = ignore_alpha 0.5, match:namespace ^(bar|bar-panel|launcher|notificat
 Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the level and copies the log to stderr. Report problems in the repository's issues.
 
 ## Libraries
+
+`lock` uses `nonstick` for PAM (maintained, safe, and it wipes its C answers, where `pam` and `pam-client` have had no release for years) and `zeroizing-alloc` so freed Rust copies of the password are wiped too. It talks to fprintd with `zbus`.
 
 `log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`. The notification daemon serves the session bus with `zbus` and reads notification markup with `quick-xml`.
 

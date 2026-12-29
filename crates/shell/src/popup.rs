@@ -40,10 +40,9 @@ impl Surface {
             Surface::BarPanel | Surface::TrayMenu | Surface::Launcher | Surface::PasswordPrompt => {
                 true
             }
-            Surface::BarStrip
-            | Surface::Notifications
-            | Surface::Overlay
-            | Surface::LockProbe => false,
+            Surface::BarStrip | Surface::Notifications | Surface::Overlay | Surface::LockProbe => {
+                false
+            }
         }
     }
 

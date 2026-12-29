@@ -212,7 +212,9 @@ fn screen(shown: &Shown, height: f32, t: &mut Tree) {
         State::Open => "Unlocking",
         _ => "Password",
     };
-    t.col().align(Align::Stretch).w(shown.settings.width as f32 * 0.75);
+    t.col()
+        .align(Align::Stretch)
+        .w(shown.settings.width as f32 * 0.75);
     t.field(field(), placeholder).default_focus();
     t.end();
     let note = match shown.state {
@@ -322,7 +324,7 @@ impl Screen {
         std::mem::swap(self.ui.field_mut(field()), &mut core.entry);
         panel.rim(&mut p, &theme);
         if matches!(core.state, State::Failed(_)) {
-            panel.ring(&mut p, theme::named(&theme, "urgent"));
+            panel.ring(&mut p, theme::named(&theme, "critical"));
         }
         p
     }
