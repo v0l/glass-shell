@@ -33,7 +33,12 @@ fn quads(p: &Painter) -> Vec<Drawn> {
 }
 
 fn assert_lit_from_above(ring: &Drawn, what: &str) {
-    assert!(ring.c0[3] > ring.c1[3], "{what}: {} {}", ring.c0[3], ring.c1[3]);
+    assert!(
+        ring.c0[3] > ring.c1[3],
+        "{what}: {} {}",
+        ring.c0[3],
+        ring.c1[3]
+    );
     assert!(ring.grad[1] > 0.99, "{what}: {:?}", ring.grad);
 }
 
