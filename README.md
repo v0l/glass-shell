@@ -133,8 +133,8 @@ timeout_critical = 0
 accent = "#ffd68c"
 
 [theme.palette]              # "#rrggbb" or "#rrggbbaa"
-tint = "#0a1c22d1"           # also sheen, edge, line, well, bar, control, control_edge,
-                             # control_hover, muted, critical, data1, data2, data3
+tint = "#0a1c22d1"           # also sheen, rim, edge, line, well, shade, bar, control,
+                             # control_edge, control_hover, muted, critical, data1, data2, data3
 
 [theme.radii]                # panel, row, field
 panel = 18

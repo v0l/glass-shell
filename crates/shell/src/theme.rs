@@ -49,6 +49,9 @@ const HAIRLINE_DP: f32 = 1.0;
 const SHEEN_DP: f32 = 46.0;
 const FOCUS_DP: f32 = 2.0;
 const TRACK_ALPHA: f32 = 0.22;
+const LIT_FROM_ABOVE_DEG: f32 = 180.0;
+const WELL_SHADOW_DP: f32 = 4.0;
+const WELL_SHADOW_DY_DP: f32 = 1.0;
 
 const MICROPHONE: &str = "M12 2C14 2 15.5 3.500 15.5 5.5V11.500C15.5 13.500 14 15 12 15C10 15 8.5 13.500 8.5 11.500V5.5C8.5 3.500 10 2 12 2Z M5 11H7C7 14 9 16.500 12 16.500C15 16.500 17 14 17 11H19C19 14.800 16.500 17.800 13 18.400V20H16V22H8V20H11V18.400C7.500 17.800 5 14.800 5 11Z";
 const MICROPHONE_OFF: &str = " M3.400 4.800L4.800 3.400L20.600 19.200L19.200 20.600Z";
@@ -144,12 +147,39 @@ pub fn lens(
         ..rect
     };
     p.gradient(lit, radius, sheen, sheen.alpha(0.0), 90.0);
-    p.ring(rect, radius, hairline(factor), named(theme, "edge"));
+    rim(p, theme, factor, rect, radius);
+}
+
+fn rim(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {
+    p.gradient_ring(
+        rect,
+        radius,
+        hairline(factor),
+        named(theme, "rim"),
+        named(theme, "edge"),
+        LIT_FROM_ABOVE_DEG,
+    );
 }
 
 pub fn well(p: &mut Painter, theme: &Theme, factor: f32, rect: Rect, radius: f32) {
     p.fill(rect, radius, named(theme, "well"));
-    p.ring(rect, radius, hairline(factor), named(theme, "line"));
+    p.inner_shadow(
+        rect,
+        radius,
+        WELL_SHADOW_DP * factor,
+        named(theme, "shade"),
+        (0.0, WELL_SHADOW_DY_DP * factor),
+        0.0,
+    );
+    let lip = named(theme, "line");
+    p.gradient_ring(
+        rect,
+        radius,
+        hairline(factor),
+        lip.alpha(0.0),
+        lip,
+        LIT_FROM_ABOVE_DEG,
+    );
 }
 
 pub struct Panel {
@@ -183,6 +213,10 @@ impl Panel {
         p.push_clip(stripe);
         p.fill(self.rect, self.radius, color);
         p.pop_clip();
+    }
+
+    pub fn rim(&self, p: &mut Painter, theme: &Theme) {
+        rim(p, theme, self.factor, self.rect, self.radius);
     }
 
     pub fn ring(&self, p: &mut Painter, color: Color) {
@@ -221,9 +255,11 @@ fn lenses() -> Theme {
     for (name, rgb, alpha) in [
         ("tint", 0x0a1c22, 0.82),
         ("sheen", 0xffffff, 0.05),
-        ("edge", 0xffffff, 0.24),
+        ("rim", 0xffffff, 0.6),
+        ("edge", 0xffffff, 0.18),
         ("line", 0xffffff, 0.14),
         ("well", 0x000000, 0.26),
+        ("shade", 0x000000, 0.35),
         ("bar", 0x000000, 0.28),
         ("control", 0x000000, 0.26),
         ("control_edge", 0x4a6066, 1.0),

@@ -442,7 +442,7 @@ impl Menu {
         }
         p.snapshot_backdrop();
         self.ui.paint(p);
-        panel.ring(p, theme::named(&theme, "edge"));
+        panel.rim(p, &theme);
     }
 }
 

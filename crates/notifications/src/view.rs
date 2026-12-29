@@ -325,11 +325,11 @@ impl View {
         for (panel, _, hot) in &cards {
             match hot {
                 true => panel.ring(p, critical),
-                false => panel.ring(p, theme::named(&theme, "edge")),
+                false => panel.rim(p, &theme),
             }
         }
         if let Some(panel) = more {
-            panel.ring(p, theme::named(&theme, "edge"));
+            panel.rim(p, &theme);
         }
     }
 }

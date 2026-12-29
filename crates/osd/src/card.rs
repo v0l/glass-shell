@@ -146,7 +146,7 @@ fn paint_into(
         }
     }
     p.pop_transform();
-    panel.ring(p, theme::named(theme, "edge"));
+    panel.rim(p, theme);
 }
 
 pub struct Overlay {

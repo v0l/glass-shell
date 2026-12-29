@@ -362,7 +362,7 @@ impl Prompt {
         if let Some(lock) = theme::custom_icon("glass-shell.lock", LOCK) {
             icon_fit(p, slot, lock, theme.paper);
         }
-        panel.ring(p, theme::named(&theme, "edge"));
+        panel.rim(p, &theme);
     }
 }
 
