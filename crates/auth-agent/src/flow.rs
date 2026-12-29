@@ -89,6 +89,7 @@ pub struct Request {
     pub action: String,
     pub message: String,
     pub command: Option<String>,
+    pub details: Vec<(String, String)>,
     pub cookie: Secret,
     pub users: Vec<User>,
     pub preferred: usize,

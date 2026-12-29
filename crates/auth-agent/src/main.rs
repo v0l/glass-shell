@@ -145,6 +145,7 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
             action: "org.freedesktop.policykit.exec".into(),
             message: "Authentication is needed".into(),
             command: Some("/usr/bin/true".into()),
+            details: Vec::new(),
             cookie: Secret::new(String::new()),
             users: vec![User {
                 uid: 0,
