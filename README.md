@@ -81,7 +81,7 @@ Then in `/etc/greetd/config.toml`, with the user your distribution made for gree
 vt = 1
 
 [default_session]
-command = "cage -s -- /usr/local/bin/greeter --config /etc/greetd/glass-shell.toml"
+command = "cage -d -s -- /usr/local/bin/greeter --config /etc/greetd/glass-shell.toml"
 user = "greeter"
 ```
 
