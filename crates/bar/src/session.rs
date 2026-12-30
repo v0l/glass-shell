@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
 use clap::ValueEnum;
 use glass_shell::config::BarSettings;
+use glass_shell::power::{self, Logind};
 use hyprland::dispatch::{Dispatch, DispatchType};
 use serde::Serialize;
-use zbus::Connection;
 
 use crate::command::start_program;
 
@@ -36,36 +36,14 @@ impl Power {
     }
 }
 
-#[zbus::proxy(
-    interface = "org.freedesktop.login1.Manager",
-    default_service = "org.freedesktop.login1",
-    default_path = "/org/freedesktop/login1"
-)]
-trait Login {
-    fn suspend(&self, interactive: bool) -> zbus::Result<()>;
-    fn reboot(&self, interactive: bool) -> zbus::Result<()>;
-    fn power_off(&self, interactive: bool) -> zbus::Result<()>;
-}
-
-async fn logind(action: Power) -> Result<()> {
-    let bus = Connection::system()
-        .await
-        .context("connect to the system bus")?;
-    let login = LoginProxy::new(&bus).await?;
-    match action {
-        Power::Suspend => login.suspend(true).await,
-        Power::Reboot => login.reboot(true).await,
-        _ => login.power_off(true).await,
-    }
-    .with_context(|| format!("ask logind to {}", action.label().to_lowercase()))
-}
-
 pub async fn run(action: Power, settings: &BarSettings) -> Result<()> {
     match action {
         Power::Lock => start_program(&settings.lock).map(|_| ()),
         Power::LogOut => Dispatch::call_async(DispatchType::Exit)
             .await
             .context("ask Hyprland to exit"),
-        Power::Suspend | Power::Reboot | Power::ShutDown => logind(action).await,
+        Power::Suspend => power::ask(Logind::Suspend).await,
+        Power::Reboot => power::ask(Logind::Reboot).await,
+        Power::ShutDown => power::ask(Logind::PowerOff).await,
     }
 }

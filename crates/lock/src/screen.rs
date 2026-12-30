@@ -3,17 +3,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glass_shell::app::scale;
-use glass_shell::clock::{clock_text, clock_wait_ms};
+use glass_shell::card::{self, Head};
+use glass_shell::clock::clock_wait_ms;
 use glass_shell::config::LockSettings;
 use glass_shell::pam::{Secret, secret_field};
-use glass_shell::theme::{self, Panel, size::LOCK_CARD_DP};
+use glass_shell::theme::size::LOCK_CARD_DP;
 use glasswork::core::input::{Event, KeyName};
 use glasswork::core::keymap::{Dispatch, KeyMap, Mode};
 use glasswork::core::nav::NavStack;
 use glasswork::core::text_field::TextField;
 use glasswork::core::text_focus::KeyboardHint;
 use glasswork::layer_run::{Flow as Run, WindowApp};
-use glasswork::widgets::{Align, Id, Look, Measurer, Query, Responses, Role, Space, Tree, Ui};
+use glasswork::widgets::{Look, Measurer, Query, Responses, Role, Tree, Ui};
 use glasswork::{Painter, Rect, Renderer};
 use jiff::Zoned;
 
@@ -188,13 +189,7 @@ fn keys() -> KeyMap<Action> {
         .bind(KeyName::Escape, Mode::Any, Action::Clear)
 }
 
-pub fn field() -> Id {
-    Id::new("password")
-}
-
-pub fn card() -> Id {
-    Id::new("card")
-}
+pub use glass_shell::card::{card, field};
 
 struct Shown<'a> {
     settings: &'a LockSettings,
@@ -204,40 +199,30 @@ struct Shown<'a> {
 }
 
 fn screen(shown: &Shown, height: f32, t: &mut Tree) {
-    t.col().align(Align::Center);
-    t.spacer().flex(1.0);
-    t.list_row(card())
-        .effects(glass_shell::theme::inert_style())
-        .w(shown.settings.width as f32)
-        .h(height)
-        .pad(Space::Lg)
-        .passive();
-    t.col().flex(1.0).gap(Space::Md).align(Align::Center);
-    t.label(&clock_text(&shown.settings.clock, shown.now))
-        .role(Role::Display);
-    t.label(&clock_text(&shown.settings.date, shown.now)).dim();
+    let head = Head {
+        width: shown.settings.width,
+        clock: &shown.settings.clock,
+        date: &shown.settings.date,
+        now: shown.now,
+    };
     let placeholder = match shown.state {
         State::Checking => "Checking",
         State::Open => "Unlocking",
         _ => "Password",
     };
-    t.col()
-        .align(Align::Stretch)
-        .w(shown.settings.width as f32 * 0.75);
-    t.field(field(), placeholder).default_focus();
-    t.end();
-    let note = match shown.state {
-        State::Failed(why) => why.as_str(),
-        _ => " ",
-    };
-    t.label(note).role(Role::Caption);
-    t.label(shown.finger.unwrap_or(" "))
-        .role(Role::Caption)
-        .dim();
-    t.end();
-    t.end();
-    t.spacer().flex(1.0);
-    t.end();
+    card::screen(t, &head, height, |t| {
+        card::column(t, &head, |t| {
+            t.field(field(), placeholder).default_focus();
+        });
+        let note = match shown.state {
+            State::Failed(why) => why.as_str(),
+            _ => " ",
+        };
+        t.label(note).role(Role::Caption);
+        t.label(shown.finger.unwrap_or(" "))
+            .role(Role::Caption)
+            .dim();
+    });
 }
 
 pub struct Screen {
@@ -322,17 +307,14 @@ impl Screen {
     pub fn paint(&mut self, width: f32, height: f32) -> Painter {
         let mut p = Painter::new(width, height);
         let theme = self.ui.look.theme;
-        let factor = self.ui.scale.factor;
         p.fill(Rect::new(0.0, 0.0, width, height), 0.0, theme.ink);
-        let rect = self.ui.responses.get(card()).rect.scaled(factor);
-        let panel = Panel::fill(&mut p, &theme, factor, true, rect);
-        p.snapshot_backdrop();
+        let panel = card::panel(&self.ui, &mut p);
         let mut core = self.core.borrow_mut();
         std::mem::swap(self.ui.field_mut(field()), &mut core.entry);
         self.ui.paint(&mut p);
         std::mem::swap(self.ui.field_mut(field()), &mut core.entry);
         if matches!(core.state, State::Failed(_)) {
-            panel.ring(&mut p, theme::named(&theme, "critical"));
+            card::failed(&self.ui, &mut p, &panel);
         }
         p
     }

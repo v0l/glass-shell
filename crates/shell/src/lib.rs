@@ -1,6 +1,7 @@
 pub mod app;
 pub mod audio;
 pub mod bar;
+pub mod card;
 pub mod clock;
 pub mod config;
 pub mod icons;
@@ -10,4 +11,5 @@ mod overrides;
 pub mod pam;
 pub mod paths;
 pub mod popup;
+pub mod power;
 pub mod theme;
