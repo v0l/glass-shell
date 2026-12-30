@@ -4,14 +4,16 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use glass_shell::theme::{outlines, radii_of};
+use glass_shell::config::Position;
+use glass_shell::theme::{self, EDGE_GAP, outlines, radii_of};
 use glasswork::check::{FindingKind, Screen, audit};
 use glasswork::core::input::{Button, Event, Point};
-use glasswork::layer_run::{Flow, WindowApp};
+use glasswork::layer_run::{Anchor, Flow, Margins, WindowApp};
 use glasswork::render::{Item, TextEngine};
 use glasswork::{Painter, Rect};
 use notifications::center::{Action, Expiry, Note, Reason, Rules, Signal, Urgency};
 use notifications::hub::Hub;
+use notifications::place::{self, layer};
 use notifications::view::{Sizer, View, action_id, card_id, close_id};
 
 fn hub() -> (Arc<Hub>, Receiver<Signal>) {
@@ -49,8 +51,12 @@ struct Rig {
 }
 
 fn rig(hub: &Arc<Hub>, width: u32, scale: f32, limit: Option<u32>) -> Rig {
+    rig_at(Position::default(), hub, width, scale, limit)
+}
+
+fn rig_at(position: Position, hub: &Arc<Hub>, width: u32, scale: f32, limit: Option<u32>) -> Rig {
     let look = glass_shell::theme::look("").unwrap();
-    let sizer = Rc::new(RefCell::new(Sizer::new(look, width, 5)));
+    let sizer = Rc::new(RefCell::new(Sizer::new(look, width, 5, position)));
     let fit = sizer.borrow_mut().fit(&hub.visible(), limit);
     let mut view = View::new(hub.clone(), sizer, limit, fit.height);
     let px = (
@@ -418,6 +424,102 @@ fn at_every_scale_a_right_click_hits_the_card_under_it_and_the_marks_sit_on_the_
         let last = Rect::new(0.0, third * 2.0, r.px.0 / 2.0, third);
         r.click(last, Button::Right);
         assert_eq!(drained(&signals), [closed(low)], "{scale}");
+    }
+}
+
+#[test]
+fn the_newest_card_sits_nearest_the_anchored_edge_at_every_position() {
+    let (hub, _signals) = hub();
+    let ids: Vec<u32> = (0..7)
+        .map(|i| {
+            hub.notify(
+                note(&format!("n{i}"), "body", Urgency::Normal, &[]),
+                0,
+                Expiry::Default,
+            )
+        })
+        .collect();
+    for position in Position::ALL {
+        let r = rig_at(position, &hub, 380, 1.0, None);
+        let tops: Vec<f32> = ids[2..]
+            .iter()
+            .rev()
+            .map(|id| r.view.rect(card_id(*id)).y)
+            .collect();
+        let first = r.view.rect(card_id(ids[6]));
+        let last = r.view.rect(card_id(ids[2]));
+        if position.at_bottom() {
+            assert!(
+                tops.windows(2).all(|w| w[0] > w[1]),
+                "{position:?} {tops:?}"
+            );
+            assert!((first.bottom() - r.px.1).abs() <= 1.0, "{position:?}");
+            assert!(last.y > 1.0, "{position:?} {last:?}");
+        } else {
+            assert!(
+                tops.windows(2).all(|w| w[0] < w[1]),
+                "{position:?} {tops:?}"
+            );
+            assert!(first.y <= 1.0, "{position:?} {first:?}");
+            assert!(last.bottom() < r.px.1 - 1.0, "{position:?} {last:?}");
+        }
+    }
+}
+
+#[test]
+fn the_panel_keeps_the_gap_from_its_edges_with_the_shadow_outside_at_every_position() {
+    let bleed = theme::bleed(&theme::theme("").unwrap());
+    let (width, height) = (300, 120);
+    for position in Position::ALL {
+        let name = position.name();
+        let (vertical, horizontal) = name.split_once('-').unwrap();
+        let top = vertical == "top";
+        let mut anchor = if top { Anchor::TOP } else { Anchor::BOTTOM };
+        anchor |= match horizontal {
+            "left" => Anchor::LEFT,
+            "right" => Anchor::RIGHT,
+            _ => Anchor::empty(),
+        };
+        let plain = layer(position, width, height);
+        assert_eq!(plain.anchor, anchor, "{name}");
+        let gap = |on: bool| if on { EDGE_GAP } else { 0 };
+        assert_eq!(
+            plain.margins,
+            Margins {
+                top: gap(top),
+                bottom: gap(!top),
+                left: gap(horizontal == "left"),
+                right: gap(horizontal == "right"),
+            },
+            "{name}"
+        );
+        let shadowed = plain.with_bleed(bleed);
+        assert_eq!(shadowed.bleed, bleed, "{name}");
+        assert_eq!(
+            shadowed.size,
+            (
+                width + (bleed.left + bleed.right) as u32,
+                height + (bleed.top + bleed.bottom) as u32
+            ),
+            "{name}"
+        );
+        let panel = |edge, margin: i32, inset: i32| {
+            if anchor.contains(edge) {
+                assert_eq!(margin + inset, EDGE_GAP, "{name}");
+            } else {
+                assert_eq!(margin, 0, "{name}");
+            }
+        };
+        panel(Anchor::TOP, shadowed.margins.top, bleed.top);
+        panel(Anchor::BOTTOM, shadowed.margins.bottom, bleed.bottom);
+        panel(Anchor::LEFT, shadowed.margins.left, bleed.left);
+        panel(Anchor::RIGHT, shadowed.margins.right, bleed.right);
+        let far = if top { bleed.bottom } else { bleed.top };
+        assert_eq!(
+            place::height_limit(position, 1000, bleed),
+            1000 - (2 * EDGE_GAP + far) as u32,
+            "{name}"
+        );
     }
 }
 

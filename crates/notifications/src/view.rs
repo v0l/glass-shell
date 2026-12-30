@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glass_shell::app::scale;
+use glass_shell::config::Position;
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{CARD_CLOSE_DP, CARD_STRIPE_DP};
 use glass_shell::theme::{self, HOVER_ALPHA, Panel};
@@ -56,9 +57,17 @@ fn card_style() -> SurfaceStyle {
         .focus(Stack::new())
 }
 
-fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
+fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64, from_bottom: bool) {
     t.col().gap(Space::Xs).align(Align::Stretch);
-    for entry in shown {
+    if from_bottom {
+        waiting(t, more);
+    }
+    for at in 0..shown.len() {
+        let entry = &shown[if from_bottom {
+            shown.len() - 1 - at
+        } else {
+            at
+        }];
         let note = &entry.note;
         t.col()
             .id(card_id(entry.id))
@@ -101,6 +110,13 @@ fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
         }
         t.end();
     }
+    if !from_bottom {
+        waiting(t, more);
+    }
+    t.end();
+}
+
+fn waiting(t: &mut Tree, more: usize) {
     if more > 0 {
         t.row().id(more_id()).pad_xy(Space::Sm, Space::Xs);
         t.label(&format!("{more} more waiting"))
@@ -108,7 +124,6 @@ fn build(t: &mut Tree, shown: &[Entry], more: usize, now: i64) {
             .dim();
         t.end();
     }
-    t.end();
 }
 
 fn now() -> i64 {
@@ -126,15 +141,17 @@ pub struct Sizer {
     engine: TextEngine,
     pub width: u32,
     pub max_shown: usize,
+    pub position: Position,
 }
 
 impl Sizer {
-    pub fn new(look: Look, width: u32, max_shown: usize) -> Sizer {
+    pub fn new(look: Look, width: u32, max_shown: usize, position: Position) -> Sizer {
         Sizer {
             look,
             engine: TextEngine::with_fonts(false, &FontSet::bundled()),
             width,
             max_shown,
+            position,
         }
     }
 
@@ -143,7 +160,7 @@ impl Sizer {
         let mut ui = Ui::new(self.look, Scale::fit(1.0, 1.0, 1.0, 1.0));
         ui.scale = scale(self.width, u32::from(u16::MAX), 1.0);
         let at = now();
-        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at);
+        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at, false);
         let meas: &mut dyn Measurer = &mut self.engine;
         ui.frame(&mut NavStack::new(0u32), &[], 0.0, meas, &mut tree);
         let last = match (more, shown.last()) {
@@ -269,7 +286,9 @@ impl View {
         }
         self.refresh();
         let (shown, more, at) = (&self.shown, self.more, now());
-        let mut tree = |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at);
+        let from_bottom = self.sizer.borrow().position.at_bottom();
+        let mut tree =
+            |t: &mut Tree, _: &Responses, _: &Query| build(t, shown, more, at, from_bottom);
         self.ui.frame(&mut self.nav, &events, dt, meas, &mut tree);
         let answers = &self.ui.responses;
         for entry in &self.shown {

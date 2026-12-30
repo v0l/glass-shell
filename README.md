@@ -83,6 +83,8 @@ notifications              # the daemon
 notifications --help       # list, history, dismiss, action, forget, pause, resume, check, config
 ```
 
+Popups show at the top right. `notifications config set notifications.position bottom-left` moves them (or `top-right`, `top-left`, `top-center`, `bottom-right`, `bottom-center`), after a restart of the daemon. The newest sits nearest that edge of the screen, critical ones first.
+
 Click a popup for its default action (or to dismiss it), right click or the cross to dismiss, buttons take their action. Timers stop while the pointer is over the popups. Critical ones stay until dismissed and show even when paused. History is kept while the daemon runs.
 
 ```
@@ -124,7 +126,7 @@ fan_dir = "/run/desktop-fans"
 
 ## Settings
 
-`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list` (or `osd config list`), `get`, `set`, `unset`, `import` and `export`.
+`~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list` (or `osd config list`), `get`, `set`, `unset`, `import` and `export`. An unknown key is an error that names it.
 
 ```toml
 [log]
@@ -146,6 +148,7 @@ timeout_ms = 1500
 backlight = ""               # device name, empty picks firmware, then platform, then raw
 
 [notifications]
+position = "top-right"       # top or bottom, then -left, -center or -right
 width = 300                  # logical pixels
 max_shown = 5
 history = 100

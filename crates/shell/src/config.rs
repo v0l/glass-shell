@@ -54,9 +54,51 @@ pub struct BarSettings {
     pub launcher: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Position {
+    #[default]
+    TopRight,
+    TopLeft,
+    TopCenter,
+    BottomRight,
+    BottomLeft,
+    BottomCenter,
+}
+
+impl Position {
+    pub const ALL: [Position; 6] = [
+        Position::TopRight,
+        Position::TopLeft,
+        Position::TopCenter,
+        Position::BottomRight,
+        Position::BottomLeft,
+        Position::BottomCenter,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Position::TopRight => "top-right",
+            Position::TopLeft => "top-left",
+            Position::TopCenter => "top-center",
+            Position::BottomRight => "bottom-right",
+            Position::BottomLeft => "bottom-left",
+            Position::BottomCenter => "bottom-center",
+        }
+    }
+
+    pub fn at_bottom(self) -> bool {
+        matches!(
+            self,
+            Position::BottomRight | Position::BottomLeft | Position::BottomCenter
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NotificationSettings {
+    pub position: Position,
     pub width: u32,
     pub max_shown: u32,
     pub history: u32,
@@ -156,6 +198,7 @@ impl Default for Settings {
                 backlight: String::new(),
             },
             notifications: NotificationSettings {
+                position: Position::default(),
                 width: 300,
                 max_shown: 5,
                 history: 100,
@@ -531,6 +574,39 @@ mod tests {
     }
 
     #[test]
+    fn every_notification_position_is_read_from_the_file_and_the_store() {
+        let dir = sandbox();
+        let mut store = Store::open(&dir.path().join("c.db"), &dir.path().join("none")).unwrap();
+        assert_eq!(
+            store.settings().unwrap().notifications.position,
+            Position::TopRight
+        );
+        for position in Position::ALL {
+            let name = position.name();
+            let file = format!("[notifications]\nposition = \"{name}\"\n");
+            let read = Settings::parse(&file).unwrap();
+            assert_eq!(read.notifications.position, position);
+            store
+                .set("notifications.position", parse_value(name))
+                .unwrap();
+            assert_eq!(store.settings().unwrap().notifications.position, position);
+            assert!(
+                store
+                    .export()
+                    .unwrap()
+                    .contains(&format!("position = \"{name}\""))
+            );
+        }
+        let refused = Settings::parse("[notifications]\nposition = \"middle\"\n").unwrap_err();
+        let refused = format!("{refused:#}");
+        let listed = refused.split("expected one of ").nth(1).unwrap();
+        assert_eq!(listed.matches('`').count() / 2, Position::ALL.len());
+        for position in Position::ALL {
+            assert!(listed.contains(position.name()), "{listed}");
+        }
+    }
+
+    #[test]
     fn every_key_refuses_a_value_of_the_wrong_kind() {
         let dir = sandbox();
         let mut store = Store::open(&dir.path().join("c.db"), &dir.path().join("none")).unwrap();
@@ -556,6 +632,7 @@ mod tests {
             ("lock.fingerprint_tries", "0"),
             ("notifications.width", "0"),
             ("notifications.max_shown", "0"),
+            ("notifications.position", "middle"),
             ("log.level", "loud"),
             ("theme", "{ nonsense = 1 }"),
             ("launcher.nothing", "1"),

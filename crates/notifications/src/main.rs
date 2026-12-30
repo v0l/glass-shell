@@ -9,17 +9,16 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
-use glass_shell::config::NotificationSettings;
+use glass_shell::config::{NotificationSettings, Position};
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Place, Placed};
-use glass_shell::theme::{self, EDGE_GAP};
+use glass_shell::theme;
 use glasswork::Theme;
-use glasswork::layer_run::{
-    self, Anchor, KeyboardInteractivity, Layer, LayerOptions, Margins, Options, Warm,
-};
+use glasswork::layer_run::{self, Options, Warm};
 use notifications::bus::{self, CONTROL, NAME, PATH};
 use notifications::center::{DEFAULT_ACTION, Entry, Rules};
 use notifications::hub::{Hub, Status};
+use notifications::place::{self, layer};
 use notifications::view::{Sizer, View};
 use zbus::blocking::{Connection, Proxy, fdo::DBusProxy};
 
@@ -196,21 +195,6 @@ fn daemon_status() -> Result<Option<(String, String, Option<Status>)>> {
     Ok(Some((name, version, status)))
 }
 
-fn layer(width: u32, height: u32) -> LayerOptions {
-    LayerOptions {
-        layer: Layer::Overlay,
-        anchor: Anchor::BOTTOM | Anchor::RIGHT,
-        size: (width, height),
-        margins: Margins {
-            bottom: EDGE_GAP,
-            right: EDGE_GAP,
-            ..Margins::default()
-        },
-        keyboard: KeyboardInteractivity::None,
-        ..LayerOptions::default()
-    }
-}
-
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     let daemon = daemon_status();
     let p = &cx.paths;
@@ -258,7 +242,11 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     }
     if surface {
         let report = layer_run::probe(
-            layer(cx.settings.notifications.width, 1),
+            layer(
+                cx.settings.notifications.position,
+                cx.settings.notifications.width,
+                1,
+            ),
             Options {
                 software,
                 ..Options::default()
@@ -305,7 +293,9 @@ fn daemon(cx: &Session, software: bool) -> Result<u8> {
         look,
         settings.width,
         settings.max_shown as usize,
+        settings.position,
     )));
+    log::info!("popups at {}", settings.position.name());
     popups(&hub, &sizer, software, look.theme)
 }
 
@@ -315,7 +305,7 @@ fn room(software: bool, warm: &Warm) -> Option<u32> {
         max_seconds: Some(0.0),
         ..Options::default()
     };
-    match layer_run::probe_warm(layer(1, 1), options, warm) {
+    match layer_run::probe_warm(layer(Position::default(), 1, 1), options, warm) {
         Ok(report) => report
             .outputs
             .iter()
@@ -329,19 +319,16 @@ fn room(software: bool, warm: &Warm) -> Option<u32> {
     }
 }
 
-fn room_below(bleed: Margins) -> u32 {
-    2 * EDGE_GAP.unsigned_abs() + bleed.bottom.unsigned_abs()
-}
-
 fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool, theme: Theme) -> ! {
     let warm = Warm::default();
     let bleed = theme::bleed(&theme);
     let place = Place::Inset(bleed);
+    let position = sizer.borrow().position;
     let mut software = software;
     let mut failed_at = None;
     loop {
         hub.wait_visible(failed_at.take());
-        let limit = room(software, &warm).map(|h| h.saturating_sub(room_below(bleed)));
+        let limit = room(software, &warm).map(|h| place::height_limit(position, h, bleed));
         let visible = hub.visible();
         let width = sizer.borrow().width;
         let fit = sizer.borrow_mut().fit(&visible, limit);
@@ -358,7 +345,7 @@ fn popups(hub: &Arc<Hub>, sizer: &Rc<RefCell<Sizer>>, software: bool, theme: The
                 ..Options::default()
             };
             let done = popup::surface(
-                place.layer(layer(width, fit.height)),
+                place.layer(layer(position, width, fit.height)),
                 options,
                 &warm,
                 move |_| {

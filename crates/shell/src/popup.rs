@@ -52,7 +52,7 @@ impl Surface {
             Surface::BarPanel | Surface::TrayMenu => "bar/src/popup.rs",
             Surface::Launcher => "launcher/src/main.rs",
             Surface::PasswordPrompt => "auth-agent/src/main.rs",
-            Surface::Notifications => "notifications/src/main.rs",
+            Surface::Notifications => "notifications/src/place.rs",
             Surface::Overlay => "osd/src/main.rs",
             Surface::LockProbe => "lock/src/main.rs",
         }
