@@ -97,7 +97,22 @@ impl Sway {
 
 type Damage = (&'static str, fn(&Sway));
 
-const DAMAGE: [Damage; 5] = [
+fn store(sway: &Sway, key: &str, value: &str) {
+    let set = sway
+        .lock(&["config", "set", "lock.width", "400"])
+        .status()
+        .unwrap();
+    assert!(set.success());
+    rusqlite::Connection::open(sway.data().join("config.db"))
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO setting (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )
+        .unwrap();
+}
+
+const DAMAGE: [Damage; 8] = [
     ("nothing", |_| {}),
     ("a corrupt store", |s| {
         std::fs::write(s.data().join("config.db"), "not a database".repeat(100)).unwrap();
@@ -114,6 +129,17 @@ const DAMAGE: [Damage; 5] = [
             .status()
             .unwrap();
         assert!(set.success());
+    }),
+    ("a config file that does not parse", |s| {
+        let dir = s.dir.path().join(".config/glass-shell");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "[lock\nwidth = ").unwrap();
+    }),
+    ("a stored setting of the wrong type", |s| {
+        store(s, "lock.width", "\"wide\"");
+    }),
+    ("a theme that does not exist", |s| {
+        store(s, "theme.colors.no_such_colour", "\"#zz\"");
     }),
 ];
 

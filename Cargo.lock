@@ -2150,6 +2150,7 @@ dependencies = [
  "log",
  "nix",
  "nonstick",
+ "rusqlite",
  "serde",
  "serde_json",
  "smithay-client-toolkit 0.20.0",

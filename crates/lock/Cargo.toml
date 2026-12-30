@@ -23,4 +23,5 @@ zeroizing-alloc = "0.1"
 
 [dev-dependencies]
 glasswork = { workspace = true, features = ["check"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"
