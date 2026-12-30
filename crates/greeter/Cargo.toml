@@ -1,0 +1,23 @@
+[package]
+name = "greeter"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+glass-shell = { path = "../shell" }
+glasswork = { workspace = true, features = ["winit"] }
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-lite = "2"
+greetd_ipc = { version = "0.10", features = ["sync-codec"] }
+shlex = "1"
+xdg = "3"
+zeroize = "1"
+
+[dev-dependencies]
+glasswork = { workspace = true, features = ["check"] }
+tempfile = "3"

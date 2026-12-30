@@ -1,6 +1,6 @@
 # glass-shell
 
-A desktop shell for Hyprland, in Rust on [glasswork](https://github.com/v0l/glasswork). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon), `osd` (the overlay for volume, microphone mute and brightness) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
+A desktop shell for Hyprland, in Rust on [glasswork](https://github.com/v0l/glasswork). So far it has `launcher` (an app launcher with a dmenu mode that replaces wmenu), `bar` (a top bar), `notifications` (a notification daemon), `osd` (the overlay for volume, microphone mute and brightness), `greeter` (a login screen for greetd) and `auth-agent` (the polkit password prompt that replaces hyprpolkitagent).
 
 ## Build and install
 
@@ -13,6 +13,7 @@ cargo install --path crates/osd
 cargo install --path crates/notifications
 cargo install --path crates/auth-agent
 cargo install --path crates/lock
+cargo install --path crates/greeter
 ```
 
 ## Run
@@ -64,6 +65,38 @@ hyprctl --instance 0 dispatch exec "$HOME/.cargo/bin/lock"
 ```
 
 Do not leave that option on in `hyprland.conf`: Hyprland then lets a second `lock` take over one that is still running. `loginctl terminate-session <id>` (ids from `loginctl`) ends the session instead, losing open work. The log is `~/.local/share/glass-shell/logs/lock_rCURRENT.log`.
+
+## Login screen
+
+`greeter` runs under [greetd](https://git.sr.ht/~kennylevinsen/greetd) in the [cage](https://github.com/cage-kiosk/cage) kiosk compositor. greetd does PAM and starts the session. Put the binary where greetd's user can run it:
+
+```
+sudo install -m755 ~/.cargo/bin/greeter /usr/local/bin/greeter
+```
+
+Then in `/etc/greetd/config.toml`, with the user your distribution made for greetd (`greeter`, or `_greetd` on Debian):
+
+```toml
+[terminal]
+vt = 1
+
+[default_session]
+command = "cage -s -- /usr/local/bin/greeter --config /etc/greetd/glass-shell.toml"
+user = "greeter"
+```
+
+`/etc/greetd/glass-shell.toml` is optional:
+
+```toml
+[greeter]
+background = "/usr/share/backgrounds/login.jpg"  # png or jpeg
+user = "ana"                 # filled in already
+session = "hyprland"         # file name in wayland-sessions, else the first by name
+```
+
+The file is read once. To change a setting later, run `sudo -u greeter -H greeter config set greeter.user bo`. That user needs a writable home for the settings and logs.
+
+`greeter check` shows the socket, sessions and settings it would use, and `greeter login NAME` signs in from the terminal with the password on stdin.
 
 ## Overlay
 
@@ -183,6 +216,8 @@ layerrule = ignore_alpha 0.5, match:namespace ^(bar|bar-panel|launcher|notificat
 Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the level and copies the log to stderr. Report problems in the repository's issues.
 
 ## Libraries
+
+`greeter` talks to greetd with `greetd_ipc` 0.10.3 (greetd's own protocol crate, GPL-3.0-only, last released June 2024), quotes session commands with `shlex` (MIT or Apache-2.0) and draws through `winit`.
 
 `lock` uses `nonstick` for PAM (maintained, safe, and it wipes its C answers, where `pam` and `pam-client` have had no release for years) and `zeroizing-alloc` so freed Rust copies of the password are wiped too. It talks to fprintd with `zbus`.
 

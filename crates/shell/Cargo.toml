@@ -16,6 +16,8 @@ toml.workspace = true
 clap = { workspace = true }
 jiff = { workspace = true }
 xdg = "3"
+freedesktop-desktop-entry = { version = "0.8", default-features = false }
+which = "8"
 async-channel = "2"
 zeroize = "1"
 pulseaudio = "0.3"

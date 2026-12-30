@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shell", "crates/launcher", "crates/bar", "crates/notifications", "crates/osd", "crates/auth-agent", "crates/lock"]
+members = ["crates/shell", "crates/launcher", "crates/bar", "crates/notifications", "crates/osd", "crates/auth-agent", "crates/lock", "crates/greeter"]
 
 [workspace.package]
 edition = "2024"
@@ -13,7 +13,7 @@ clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
 log = "0.4"
 freedesktop-icons = "0.4"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 glasswork_svg = { git = "https://github.com/v0l/glasswork", rev = "f2dc66a5ff9353d85a0a124c7da200323a8e6071" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

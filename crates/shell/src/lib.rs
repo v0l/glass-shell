@@ -1,4 +1,5 @@
 pub mod app;
+pub mod apps;
 pub mod audio;
 pub mod bar;
 pub mod card;
@@ -10,6 +11,7 @@ pub mod logging;
 mod overrides;
 pub mod pam;
 pub mod paths;
+pub mod picker;
 pub mod popup;
 pub mod power;
 pub mod theme;

@@ -120,6 +120,7 @@ mod tests {
             icon: None,
             dir: None,
             file: PathBuf::new(),
+            desktop_names: Vec::new(),
         }
     }
 

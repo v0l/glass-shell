@@ -27,6 +27,7 @@ pub struct Settings {
     pub notifications: NotificationSettings,
     pub auth: AuthSettings,
     pub lock: LockSettings,
+    pub greeter: GreeterSettings,
     pub theme: toml::Table,
 }
 
@@ -147,6 +148,23 @@ impl Default for LockSettings {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct GreeterSettings {
+    pub width: u32,
+    pub clock: String,
+    pub date: String,
+    pub background: String,
+    pub user: String,
+    pub session: String,
+}
+
+impl Default for GreeterSettings {
+    fn default() -> GreeterSettings {
+        Settings::default().greeter
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct OsdSettings {
     pub width: u32,
     pub margin: u32,
@@ -215,6 +233,14 @@ impl Default for Settings {
                 fingerprint: true,
                 fingerprint_tries: 3,
             },
+            greeter: GreeterSettings {
+                width: 360,
+                clock: "%H:%M".into(),
+                date: "%A %-d %B".into(),
+                background: String::new(),
+                user: String::new(),
+                session: String::new(),
+            },
             theme: toml::Table::new(),
         }
     }
@@ -267,9 +293,14 @@ impl Settings {
         if self.lock.width == 0 || self.lock.fingerprint_tries == 0 {
             bail!("lock.width and lock.fingerprint_tries must be at least 1");
         }
+        if self.greeter.width == 0 {
+            bail!("greeter.width must be at least 1");
+        }
         for (key, format) in [
             ("lock.clock", &self.lock.clock),
             ("lock.date", &self.lock.date),
+            ("greeter.clock", &self.greeter.clock),
+            ("greeter.date", &self.greeter.date),
         ] {
             jiff::fmt::strtime::format(format, &jiff::Zoned::now())
                 .with_context(|| format!("{key} {format:?}"))?;

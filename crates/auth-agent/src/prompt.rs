@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use glass_shell::app::scale;
 use glass_shell::pam::{plain_field, secret_field};
+use glass_shell::picker::{Picker, picker};
 use glass_shell::popup::Content;
 use glass_shell::theme::size::{
     LABEL_DP, SEAL_DP, WINDOW_BUTTON_DP, WINDOW_CLOSE_DP, WINDOW_GAP_DP, WINDOW_ICON_DP,
@@ -16,7 +17,7 @@ use glasswork::layer_run::{Flow as Run, WindowApp};
 use glasswork::render::{FontSet, TextEngine};
 use glasswork::ui::icons::{Icon, icon_fit};
 use glasswork::widgets::{
-    Align, Id, Look, Measurer, MenuMark, MenuRow, Metrics, Query, Responses, Role, Space, Tree, Ui,
+    Align, Id, Look, Measurer, Metrics, Query, Responses, Role, Space, Tree, Ui,
 };
 use glasswork::{Painter, Rect, Renderer};
 
@@ -299,30 +300,21 @@ fn disclosure(shown: &Shown, t: &mut Tree) {
 }
 
 fn users(shown: &Shown, t: &mut Tree, seen: &Responses, q: &Query) {
-    let users = &shown.request.users;
-    let m = t.metrics;
-    let anchor = seen.get(user_field()).rect;
-    let fit = ((shown.view.height - anchor.bottom() - m.space(Space::Sm)) / m.menu_row_h).floor();
-    let rows = (fit.max(1.0) as usize).min(users.len());
-    let (lo, hi) = q.window(user_list(), users.len(), m.menu_row_h);
-    t.menu(user_menu(), user_field());
-    t.panel().pad(Space::Xs).w(anchor.w);
-    t.vlist(user_list(), users.len(), m.menu_row_h, (lo, hi))
-        .h(m.menu_row_h * rows as f32);
-    for (at, user) in users.iter().enumerate().take(hi).skip(lo) {
-        let mark = match at == shown.selected {
-            true => MenuMark::Check(true),
-            false => MenuMark::None,
-        };
-        let row = MenuRow {
-            mark,
-            ..MenuRow::new(&user.name)
-        };
-        t.menu_row(user_button(at), row);
-    }
-    t.end();
-    t.end();
-    t.end();
+    let names: Vec<&str> = shown
+        .request
+        .users
+        .iter()
+        .map(|u| u.name.as_str())
+        .collect();
+    let users = Picker {
+        anchor: user_field(),
+        menu: user_menu(),
+        list: user_list(),
+        row: user_button,
+        selected: shown.selected,
+        height: shown.view.height,
+    };
+    picker(t, seen, q, &users, &names);
 }
 
 pub struct Prompt {

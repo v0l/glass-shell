@@ -32,6 +32,7 @@ pub mod size {
     pub const LABEL_DP: f32 = 66.0;
     pub const VALUE_DP: f32 = 34.0;
     pub const LOCK_CARD_DP: f32 = 210.0;
+    pub const GREETER_CARD_DP: f32 = 270.0;
     pub const WINDOW_CLOSE_DP: f32 = 18.0;
     pub const WINDOW_ICON_DP: f32 = 40.0;
     pub const WINDOW_BUTTON_DP: f32 = 88.0;

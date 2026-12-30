@@ -10,6 +10,24 @@ pub struct Bitmap {
     pub rgba: Vec<u8>,
 }
 
+impl Bitmap {
+    pub fn within(self, side: u32) -> Result<Bitmap> {
+        if self.width <= side && self.height <= side {
+            return Ok(self);
+        }
+        let image = image::RgbaImage::from_raw(self.width, self.height, self.rgba)
+            .context("the picture is shorter than its size")?;
+        let image = image::DynamicImage::from(image)
+            .thumbnail(side, side)
+            .into_rgba8();
+        Ok(Bitmap {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        })
+    }
+}
+
 pub fn from_file(path: &Path, side: u32) -> Result<Bitmap> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     match path.extension().and_then(|e| e.to_str()) {
@@ -25,8 +43,8 @@ pub fn from_file(path: &Path, side: u32) -> Result<Bitmap> {
                 rgba,
             })
         }
-        Some("png") => {
-            let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        Some("png" | "jpg" | "jpeg") => {
+            let image = image::load_from_memory(&bytes)
                 .with_context(|| format!("decode {}", path.display()))?
                 .into_rgba8();
             Ok(Bitmap {
@@ -35,7 +53,7 @@ pub fn from_file(path: &Path, side: u32) -> Result<Bitmap> {
                 rgba: image.into_raw(),
             })
         }
-        _ => bail!("{} is neither png nor svg", path.display()),
+        _ => bail!("{} is not a png, jpeg or svg", path.display()),
     }
 }
 
