@@ -23,7 +23,7 @@ pub fn write(strip: &mut Strip, to: &Path, width: u32, height: u32, scale: f32) 
     let painter = strip.frame(&mut r, 1.0 / 60.0, w, h);
     r.render(&painter)?;
     let (w, h, mut rgba) = r.read_rgba()?;
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let under = 1.0 - f32::from(px[3]) / 255.0;
         for (c, back) in px.iter_mut().zip(BACKDROP) {
             *c = (f32::from(*c) + back * under).round().min(255.0) as u8;
