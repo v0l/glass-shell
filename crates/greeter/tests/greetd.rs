@@ -40,11 +40,19 @@ fn attempt(password: &str) -> Attempt {
 #[test]
 fn a_right_password_starts_the_session() {
     let fake = Fake::password("open");
-    let outcome = login(Some(&fake.socket), attempt("open"), &mut Scripted::default());
+    let outcome = login(
+        Some(&fake.socket),
+        attempt("open"),
+        &mut Scripted::default(),
+    );
     assert_eq!(outcome, Outcome::Started);
     assert_eq!(
         fake.requests(),
-        ["create ana", "answer open", "start sway | XDG_SESSION_TYPE=wayland"]
+        [
+            "create ana",
+            "answer open",
+            "start sway | XDG_SESSION_TYPE=wayland"
+        ]
     );
 }
 
@@ -89,7 +97,13 @@ fn further_questions_and_messages_reach_the_person() {
     );
     assert_eq!(
         fake.requests()[..5],
-        ["create ana", "answer -", "answer open", "answer -", "answer 123456"]
+        [
+            "create ana",
+            "answer -",
+            "answer open",
+            "answer -",
+            "answer 123456"
+        ]
     );
 }
 
@@ -104,7 +118,10 @@ fn every_failure_says_what_went_wrong() {
         other => panic!("{other:?}"),
     };
     let busy = Fake::new(|_| Some(broken("a session is already being configured")));
-    assert_eq!(failed(&busy), "greetd: a session is already being configured");
+    assert_eq!(
+        failed(&busy),
+        "greetd: a session is already being configured"
+    );
     let no_start = Fake::new(|request| {
         Some(match request {
             Request::StartSession { .. } => broken("no such file"),
@@ -126,7 +143,11 @@ fn every_failure_says_what_went_wrong() {
     assert!(why.contains("/nonexistent/greetd.sock"), "{why}");
     let late = Fake::new(|_| Some(refused()));
     assert_eq!(
-        login(Some(&late.socket), attempt("open"), &mut Scripted::default()),
+        login(
+            Some(&late.socket),
+            attempt("open"),
+            &mut Scripted::default()
+        ),
         Outcome::Refused
     );
 }

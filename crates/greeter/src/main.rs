@@ -13,18 +13,14 @@ use glass_shell::icons::{self, Bitmap};
 use glass_shell::logging::REVISION;
 use glass_shell::pam::Secret;
 use glass_shell::{power, theme};
-use glasswork::winit_run;
 use glasswork::window::Options;
+use glasswork::winit_run;
 use greeter::greetd::{self, Attempt, Front, Outcome};
 use greeter::screen::{Screen, World};
 use greeter::sessions;
 
 #[derive(Parser)]
-#[command(
-    name = "greeter",
-    version,
-    about = "Login screen for greetd"
-)]
+#[command(name = "greeter", version, about = "Login screen for greetd")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Verb>,
@@ -152,10 +148,7 @@ fn check(cx: &Session) -> Result<u8> {
     let background = background(&greeter.background);
     let session_known = greeter.session.is_empty() || picked.is_some();
     let ready = greetd.is_ok() && !catalog.apps.is_empty() && session_known && background.is_ok();
-    let chosen = catalog
-        .apps
-        .get(picked.unwrap_or(0))
-        .map(|s| s.id.as_str());
+    let chosen = catalog.apps.get(picked.unwrap_or(0)).map(|s| s.id.as_str());
     if cx.json {
         let rows = catalog
             .apps
@@ -190,11 +183,19 @@ fn check(cx: &Session) -> Result<u8> {
         }))?;
     } else {
         match &greetd {
-            Ok(()) => out(&format!("greetd\tok {}", socket.unwrap_or_default().display()))?,
+            Ok(()) => out(&format!(
+                "greetd\tok {}",
+                socket.unwrap_or_default().display()
+            ))?,
             Err(e) => out(&format!("greetd\t{e:#}"))?,
         }
         for s in &catalog.apps {
-            out(&format!("session\t{}\t{}\t{}", s.id, s.name, s.exec.join(" ")))?;
+            out(&format!(
+                "session\t{}\t{}\t{}",
+                s.id,
+                s.name,
+                s.exec.join(" ")
+            ))?;
         }
         for s in &catalog.skipped {
             out(&format!("skipped\t{}\t{}", s.file.display(), s.why))?;

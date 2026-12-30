@@ -47,15 +47,15 @@ fn told(request: &Request) -> String {
         Request::PostAuthMessageResponse { response } => {
             format!("answer {}", response.as_deref().unwrap_or("-"))
         }
-        Request::StartSession { cmd, env } => format!("start {} | {}", cmd.join(" "), env.join(" ")),
+        Request::StartSession { cmd, env } => {
+            format!("start {} | {}", cmd.join(" "), env.join(" "))
+        }
         Request::CancelSession => "cancel".into(),
     }
 }
 
 impl Fake {
-    pub fn new(
-        mut reply: impl FnMut(&Request) -> Option<Response> + Send + 'static,
-    ) -> Fake {
+    pub fn new(mut reply: impl FnMut(&Request) -> Option<Response> + Send + 'static) -> Fake {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("greetd.sock");
         let listener = UnixListener::bind(&socket).unwrap();

@@ -124,8 +124,7 @@ impl Rig {
         };
         self.screen.input(Event::PointerMoved(at));
         for down in [true, false] {
-            self.screen
-                .input(Event::PointerButton {
+            self.screen.input(Event::PointerButton {
                 button: Button::Left,
                 down,
             });
@@ -219,7 +218,10 @@ fn greetd_errors_are_shown() {
     let mut rig = Rig::new(Some(&fake), "ana", "");
     rig.enter("open");
     rig.settle();
-    assert_eq!(*rig.screen.state(), State::Failed("greetd: no worker".into()));
+    assert_eq!(
+        *rig.screen.state(),
+        State::Failed("greetd: no worker".into())
+    );
     let mut rig = Rig::new(None, "ana", "");
     rig.enter("open");
     rig.settle();
