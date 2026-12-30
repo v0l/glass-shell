@@ -7,6 +7,7 @@ version.workspace = true
 glass-shell = { path = "../shell" }
 glasswork.workspace = true
 anyhow.workspace = true
+image.workspace = true
 clap.workspace = true
 jiff.workspace = true
 log.workspace = true
@@ -29,7 +30,6 @@ xdg = "3"
 notifications = { version = "0.1.0", path = "../notifications" }
 
 [dev-dependencies]
-image.workspace = true
 glasswork = { workspace = true, features = ["check"] }
 ksni = "0.3"
 tempfile = "3"

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use bar::popup::Popups;
 use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, layer};
-use bar::{CLIENT, desktop, icons, net, notes, power, system, todo, tray};
+use bar::{CLIENT, desktop, gauge, icons, net, notes, power, still, system, todo, tray};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
@@ -50,6 +50,14 @@ enum Verb {
         #[arg(long, help = "Also map the bar for a second and report its surfaces")]
         surface: bool,
     },
+    #[command(about = "Draw the bar with the current readings to a PNG, off screen")]
+    Still {
+        file: PathBuf,
+        #[arg(long, default_value_t = 1920, value_parser = clap::value_parser!(u32).range(1..))]
+        width: u32,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
+    },
     #[command(about = "Print the lines a panel shows")]
     Panel {
         name: PanelName,
@@ -82,6 +90,7 @@ fn run(cli: Cli) -> Result<u8> {
     let code = match cli.command {
         None => show(&cx, cli.software),
         Some(Verb::Check { surface }) => check(&cx, surface, cli.software),
+        Some(Verb::Still { file, width, scale }) => still(&cx, &file, width, scale),
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
         Some(Verb::Toggle { name }) => {
             runtime()?.block_on(remote::toggle(name))?;
@@ -340,7 +349,10 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
         }
         out(&format!("store\t{}", p.store.display()))?;
         out(&format!("logs\t{}", p.logs.display()))?;
-        for line in describe(&state) {
+        for line in describe(&state)
+            .into_iter()
+            .chain(gauge_lines(&state, &cx.settings.bar))
+        {
             out(&line)?;
         }
         out(&format!("clock\t{clock}"))?;
@@ -363,6 +375,49 @@ fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     } else {
         0
     })
+}
+
+fn gauge_lines(state: &State, settings: &BarSettings) -> Vec<String> {
+    let Some(system) = state.system.ready() else {
+        return Vec::new();
+    };
+    gauge::gpus(system, settings)
+        .into_iter()
+        .map(|(_, g)| g)
+        .chain(gauge::cpu(system, settings))
+        .chain(gauge::ram(system, settings))
+        .map(|g| format!("gauge\t{}", g.words()))
+        .collect()
+}
+
+fn still(cx: &Session, file: &Path, width: u32, scale: f32) -> Result<u8> {
+    anyhow::ensure!(
+        scale.is_finite() && scale > 0.0,
+        "--scale must be more than 0"
+    );
+    let runtime = runtime()?;
+    let settings = cx.settings.bar.clone();
+    let state = read_all(&runtime, &settings);
+    let output = state
+        .desktop
+        .ready()
+        .and_then(|d| d.monitors.iter().find(|m| m.focused))
+        .map(|m| m.name.clone())
+        .unwrap_or_default();
+    for line in gauge_lines(&state, &settings) {
+        out(&line)?;
+    }
+    let mut strip = Strip::new(
+        theme::pointer_look(&cx.settings.theme_text()?)?,
+        output,
+        Hub::new(state),
+        Runner::to(std::sync::mpsc::channel().0),
+        settings.clone(),
+        Box::new(|_| {}),
+    );
+    still::write(&mut strip, file, width, settings.height, scale)?;
+    out(&format!("wrote\t{}", file.display()))?;
+    Ok(0)
 }
 
 fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<u8> {

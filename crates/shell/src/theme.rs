@@ -340,7 +340,7 @@ fn lenses() -> Theme {
     t
 }
 
-const SWATCHES: [(&str, u32, f32); 12] = [
+const SWATCHES: [(&str, u32, f32); 13] = [
     ("tint", 0x0a1c22, 0.82),
     ("sheen", 0xffffff, 0.05),
     ("well", 0x000000, 0.26),
@@ -350,6 +350,7 @@ const SWATCHES: [(&str, u32, f32); 12] = [
     ("control_hover", 0xffffff, 0.12),
     ("muted", 0xd9ebe9, 1.0),
     ("critical", 0xffc0ad, 1.0),
+    ("alarm", 0xff8a5c, 1.0),
     ("data1", 0x8fe6ff, 1.0),
     ("data2", 0xffd08a, 1.0),
     ("data3", 0xa5f0a0, 1.0),

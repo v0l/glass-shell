@@ -4,7 +4,7 @@ use std::sync::Arc;
 use glass_shell::app::scale;
 use glass_shell::audio::Target;
 use glass_shell::clock::{clock_text, clock_wait_ms};
-use glass_shell::config::BarSettings;
+use glass_shell::config::{BarSettings, BarStat};
 use glass_shell::theme::size::{
     BAR_ICON_DP, BAR_SCRIM_DP, BAR_SIDE_DP, BEAD_DP, BEAD_GAP_DP, BEAD_MIN_TOP_DP, BEAD_TOP_DP,
     WORKSPACE_DP,
@@ -20,6 +20,7 @@ use glasswork::{Color, Painter, Rect, Renderer, Scale};
 use jiff::Zoned;
 
 use crate::command::{Command, Runner};
+use crate::gauge::{self, Gauge, Plan};
 use crate::icons::{self, resolve};
 use crate::net::Kind as NetKind;
 use crate::panel::Kind;
@@ -184,6 +185,8 @@ struct Seen {
     faded: bool,
     urgent: bool,
     icon: bool,
+    gauge: Option<Gauge>,
+    plan: Option<Plan>,
 }
 
 impl Seen {
@@ -195,7 +198,15 @@ impl Seen {
             faded: false,
             urgent: false,
             icon: false,
+            gauge: None,
+            plan: None,
         }
+    }
+
+    fn gauge(chip: Chip, gauge: Gauge) -> Seen {
+        let mut seen = Seen::new(chip, "");
+        seen.gauge = Some(gauge);
+        seen
     }
 
     fn icon(mut self) -> Seen {
@@ -212,6 +223,12 @@ struct Model {
 
 impl Model {
     fn drop_a_reading(&mut self) -> bool {
+        for shrink in [Gauge::shorten, Gauge::tighten] {
+            let gauges = self.right.iter_mut().filter_map(|s| s.gauge.as_mut());
+            if gauges.fold(false, |any, gauge| shrink(gauge) | any) {
+                return true;
+            }
+        }
         let rank = |chip: &Chip| match chip {
             Chip::Memory => Some(0),
             Chip::Fans => Some(1),
@@ -243,7 +260,7 @@ impl Model {
     }
 }
 
-fn system_chips(state: &State, right: &mut Vec<Seen>) {
+fn system_chips(state: &State, settings: &BarSettings, right: &mut Vec<Seen>) {
     let system = match &state.system {
         Reading::Ready(system) => system,
         Reading::Failed(_) => {
@@ -252,18 +269,13 @@ fn system_chips(state: &State, right: &mut Vec<Seen>) {
         }
         Reading::Waiting => return,
     };
-    let degrees = |t: Option<u32>| t.map_or(String::new(), |t| format!(" {t}\u{b0}"));
-    for (at, gpu) in (0u32..).zip(&system.gpus) {
-        let name = match system.gpus.len() {
-            1 => "GPU".to_string(),
-            _ => format!("GPU{at}"),
-        };
-        let text = format!("{name} {}%{}", gpu.busy, degrees(gpu.temp));
-        right.push(Seen::new(Chip::Gpu(at), text));
+    for (at, gpu) in gauge::gpus(system, settings) {
+        right.push(Seen::gauge(Chip::Gpu(at), gpu));
     }
-    let text = format!("CPU {}%{}", system.cpu, degrees(system.cpu_temp));
-    right.push(Seen::new(Chip::Cpu, text));
-    if let Some(fans) = &system.fans {
+    right.extend(gauge::cpu(system, settings).map(|g| Seen::gauge(Chip::Cpu, g)));
+    if let Some(fans) = &system.fans
+        && settings.stats.contains(&BarStat::Fans)
+    {
         let hottest = system
             .gpus
             .iter()
@@ -272,11 +284,10 @@ fn system_chips(state: &State, right: &mut Vec<Seen>) {
         let text = format!("{} {hottest}\u{b0}", fans.profile);
         right.push(Seen::new(Chip::Fans, text));
     }
-    let text = format!("RAM {}%", system.memory_percent());
-    right.push(Seen::new(Chip::Memory, text));
+    right.extend(gauge::ram(system, settings).map(|g| Seen::gauge(Chip::Memory, g)));
 }
 
-fn model(state: &State, output: &str, clock: String) -> Model {
+fn model(state: &State, output: &str, settings: &BarSettings, clock: String) -> Model {
     let mut left = vec![Seen::new(Chip::Apps, APPS).icon()];
     let mut title = String::new();
     if let Some(desktop) = state.desktop.ready() {
@@ -293,7 +304,7 @@ fn model(state: &State, output: &str, clock: String) -> Model {
         }
     }
     let mut right = Vec::new();
-    system_chips(state, &mut right);
+    system_chips(state, settings, &mut right);
     for item in state.tray.ready().into_iter().flatten() {
         right.push(Seen::new(Chip::Tray(item.address.clone()), &item.title).icon());
     }
@@ -363,6 +374,15 @@ fn model(state: &State, output: &str, clock: String) -> Model {
 }
 
 fn chip_node(t: &mut Tree, seen: &Seen, height: f32, has_picture: bool) {
+    if let Some(plan) = &seen.plan {
+        t.list_row(seen.chip.id())
+            .h(height)
+            .w(plan.width)
+            .selected(seen.current)
+            .passive();
+        t.end();
+        return;
+    }
     let square = matches!(seen.chip, Chip::Workspace(_));
     let node = t
         .list_row(seen.chip.id())
@@ -470,6 +490,7 @@ pub struct Strip {
     watch: Option<u64>,
     current: Vec<Chip>,
     room: u32,
+    plans: Vec<(Chip, Plan)>,
 }
 
 impl Strip {
@@ -499,6 +520,7 @@ impl Strip {
             watch: None,
             current: Vec::new(),
             room: u32::MAX,
+            plans: Vec::new(),
         }
     }
 
@@ -640,21 +662,28 @@ impl Strip {
             self.pointer_event(event, &state);
         }
         self.answer(&state);
-        let mut model = model(&state, &self.output, clock_text(&self.settings.clock, now));
-        let mut events: Vec<Event> = events
+        let clock = clock_text(&self.settings.clock, now);
+        let mut model = model(&state, &self.output, &self.settings, clock);
+        let events: Vec<Event> = events
             .into_iter()
             .filter(|e| matches!(e, Event::PointerMoved(_) | Event::PointerLeft))
             .collect();
         let height = self.height();
-        let mut dt = dt;
         loop {
-            self.build(meas, &model, &events, height, dt);
+            for seen in &mut model.right {
+                seen.plan = seen.gauge.as_ref().map(|g| gauge::plan(g, height, meas));
+            }
+            self.build(meas, &model, &[], height, 0.0);
             if self.title_fits(&model) || !model.drop_a_reading() {
                 break;
             }
-            events.clear();
-            dt = 0.0;
         }
+        self.build(meas, &model, &events, height, dt);
+        self.plans = model
+            .right
+            .iter_mut()
+            .filter_map(|s| Some((s.chip.clone(), s.plan.take()?)))
+            .collect();
         self.current = model
             .left
             .iter()
@@ -799,6 +828,10 @@ impl Strip {
         }
         p.snapshot_backdrop();
         self.ui.paint(&mut p);
+        for (chip, plan) in &self.plans {
+            let current = self.current.contains(chip);
+            plan.paint(&mut p, &theme, self.rect(chip), factor, current);
+        }
         let state = self.hub.snapshot();
         for chip in &self.chips {
             let slot = self.ui.responses.get(chip.slot()).rect;

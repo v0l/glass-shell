@@ -1,5 +1,6 @@
 pub mod command;
 pub mod desktop;
+pub mod gauge;
 pub mod icons;
 pub mod net;
 pub mod notes;
@@ -9,6 +10,7 @@ pub mod power;
 pub mod remote;
 pub mod session;
 pub mod state;
+pub mod still;
 pub mod strip;
 pub mod system;
 pub mod todo;
