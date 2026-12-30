@@ -52,6 +52,23 @@ pub struct BarSettings {
     pub panel_width: u32,
     pub menu_width: u32,
     pub launcher: Vec<String>,
+    pub stats: Vec<BarStat>,
+    pub warn_load: u32,
+    pub warn_memory: u32,
+    pub warn_temp: u32,
+    pub warn_temp_margin: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BarStat {
+    GpuLoad,
+    GpuTemp,
+    GpuMemory,
+    CpuLoad,
+    CpuTemp,
+    Fans,
+    Memory,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +194,19 @@ impl Default for Settings {
                 clock: "%a %-d %b  %H:%M".into(),
                 launcher: vec!["launcher".into()],
                 menu_width: 208,
+                stats: vec![
+                    BarStat::GpuLoad,
+                    BarStat::GpuTemp,
+                    BarStat::GpuMemory,
+                    BarStat::CpuLoad,
+                    BarStat::CpuTemp,
+                    BarStat::Fans,
+                    BarStat::Memory,
+                ],
+                warn_load: 90,
+                warn_memory: 90,
+                warn_temp: 85,
+                warn_temp_margin: 10,
                 volume_step: 2,
                 volume_max: 150,
                 network_editor: vec!["nm-connection-editor".into()],
@@ -281,11 +311,14 @@ impl Settings {
             bar.volume_max,
             bar.panel_width,
             bar.menu_width,
+            bar.warn_load,
+            bar.warn_memory,
+            bar.warn_temp,
         ]
         .contains(&0)
         {
             bail!(
-                "bar.height, volume_step, volume_max, panel_width and menu_width must be at least 1"
+                "bar.height, volume_step, volume_max, panel_width, menu_width, warn_load, warn_memory and warn_temp must be at least 1"
             );
         }
         jiff::fmt::strtime::format(&self.bar.clock, &jiff::Zoned::now())
@@ -627,6 +660,11 @@ mod tests {
             ("bar.height", "0"),
             ("bar.menu_width", "0"),
             ("bar.clock", "%!"),
+            ("bar.stats", "[\"disk\"]"),
+            ("bar.warn_load", "0"),
+            ("bar.warn_memory", "0"),
+            ("bar.warn_temp", "0"),
+            ("bar.warn_temp_margin", "-1"),
             ("lock.width", "0"),
             ("lock.clock", "%!"),
             ("lock.fingerprint_tries", "0"),

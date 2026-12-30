@@ -96,12 +96,13 @@ exec-once = notifications
 ```
 bar                      # one bar per output
 bar check                # what each item read; --surface also maps the bar
+bar still bar.png        # draw the bar with the current readings off screen; --width 5120
 bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
-It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings, tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, click the battery for its state and time left. On a narrow screen the system readings give way first.
+It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings (load, temperature and memory used of the total, each a cell that fills and turns orange when high), tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, click the battery for its state and time left. On a narrow screen the system readings give way first.
 
 The todo list is `~/.local/share/todo.txt`, one task per line, ticked ones starting with `x `. The notification button needs `notifications` running. NVIDIA readings come from NVML, AMD from sysfs, fan profiles from `fan_dir`.
 
@@ -122,6 +123,11 @@ lock = ["sh", "-c", "command -v hyprlock >/dev/null && exec hyprlock || exec swa
 system_monitor = ["alacritty", "-e", "btop"]
 todo_file = ""               # empty for ~/.local/share/todo.txt
 fan_dir = "/run/desktop-fans"
+stats = ["gpu-load", "gpu-temp", "gpu-memory", "cpu-load", "cpu-temp", "fans", "memory"]  # what to show
+warn_load = 90               # percent, orange from here
+warn_memory = 90             # percent of RAM or VRAM
+warn_temp_margin = 10        # degrees below the limit the device reports
+warn_temp = 85               # degrees, for a device that reports no limit
 ```
 
 ## Settings
@@ -161,7 +167,7 @@ accent = "#ffd68c"
 
 [theme.palette]              # "#rrggbb" or "#rrggbbaa"
 tint = "#0a1c22d1"           # also sheen, well, shade, bar, control,
-                             # control_hover, muted, critical, data1, data2, data3
+                             # control_hover, muted, critical, alarm, data1, data2, data3
 
 [theme.radii]                # panel, row, field
 panel = 18

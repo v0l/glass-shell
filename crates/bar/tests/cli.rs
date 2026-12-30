@@ -57,6 +57,31 @@ fn fake_hyprland(root: &Path) -> Arc<Mutex<Vec<String>>> {
 }
 
 #[test]
+fn still_draws_the_bar_to_a_file_and_refuses_a_bad_size() {
+    let root = tempfile::tempdir().unwrap();
+    fake_hyprland(root.path());
+    let file = root.path().join("bar.png");
+    let path = file.to_str().unwrap();
+    let out = run(
+        root.path(),
+        &["still", path, "--width", "900", "--scale", "2"],
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    for want in ["gauge\tCPU", "gauge\tRAM", "wrote\t"] {
+        assert!(text.contains(want), "{want:?} missing from\n{text}");
+    }
+    let picture = image::open(&file).unwrap().to_rgba8();
+    assert_eq!(picture.width(), 1800);
+    let first = picture.get_pixel(0, 0);
+    assert!(picture.pixels().any(|p| p != first));
+    for bad in [["--width", "0"], ["--scale", "0"]] {
+        let out = run(root.path(), &[&["still", path], &bad[..]].concat());
+        assert!(!out.status.success(), "{bad:?}");
+    }
+}
+
+#[test]
 fn check_prints_what_each_item_read_and_fails_for_the_ones_it_could_not() {
     let root = tempfile::tempdir().unwrap();
     fake_hyprland(root.path());

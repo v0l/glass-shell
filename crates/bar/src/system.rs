@@ -6,7 +6,7 @@ use std::time::Duration;
 use amdgpu_sysfs::gpu_handle::GpuHandle;
 use anyhow::{Context, Result};
 use nvml_wrapper::Nvml;
-use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
+use nvml_wrapper::enum_wrappers::device::{TemperatureSensor, TemperatureThreshold};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Components, MINIMUM_CPU_UPDATE_INTERVAL, System};
 
@@ -23,6 +23,7 @@ pub struct Gpu {
     pub name: String,
     pub busy: u32,
     pub temp: Option<u32>,
+    pub temp_limit: Option<u32>,
     pub watts: Option<u32>,
     pub memory_used: u64,
     pub memory_total: u64,
@@ -42,6 +43,7 @@ pub struct Fans {
 pub struct Stats {
     pub cpu: u32,
     pub cpu_temp: Option<u32>,
+    pub cpu_temp_limit: Option<u32>,
     pub cpu_sensor: Option<String>,
     pub memory_used: u64,
     pub memory_total: u64,
@@ -130,14 +132,13 @@ fn amd(path: PathBuf) -> Option<Gpu> {
     }
     let monitor = card.hw_monitors.first();
     let temps = monitor.map(|m| m.get_temps()).unwrap_or_default();
+    let edge = temps.get("edge").or_else(|| temps.values().next());
+    let degrees = |t: f32| t.round() as u32;
     Some(Gpu {
         name: "AMD".into(),
         busy: u32::from(card.get_busy_percent().ok()?),
-        temp: temps
-            .get("edge")
-            .or_else(|| temps.values().next())
-            .and_then(|t| t.current)
-            .map(|t| t.round() as u32),
+        temp: edge.and_then(|t| t.current).map(degrees),
+        temp_limit: edge.and_then(|t| t.crit).map(degrees),
         watts: monitor
             .and_then(|m| m.get_power_average().or_else(|_| m.get_power_input()).ok())
             .map(|w| w.round() as u32),
@@ -152,10 +153,14 @@ fn nvidia(nvml: &Nvml) -> Result<Vec<Gpu>> {
         .map(|at| {
             let card = nvml.device_by_index(at)?;
             let memory = card.memory_info()?;
+            let limit = [TemperatureThreshold::GpuMax, TemperatureThreshold::Slowdown]
+                .into_iter()
+                .find_map(|t| card.temperature_threshold(t).ok());
             Ok(Gpu {
                 name: card.name()?,
                 busy: card.utilization_rates()?.gpu,
                 temp: card.temperature(TemperatureSensor::Gpu).ok(),
+                temp_limit: limit,
                 watts: card.power_usage().ok().map(|mw| mw / 1000),
                 memory_used: memory.used,
                 memory_total: memory.total,
@@ -207,6 +212,7 @@ impl Sampler {
         next.cpu_temp = sensor
             .and_then(|c| c.temperature())
             .map(|t| t.round() as u32);
+        next.cpu_temp_limit = sensor.and_then(|c| c.critical()).map(|t| t.round() as u32);
         let mut gpus = match &self.nvml {
             Some(nvml) => nvidia(nvml).unwrap_or_else(|e| {
                 log::debug!("NVIDIA: {e:#}");

@@ -22,7 +22,7 @@ use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use clap::ValueEnum;
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::clock::clock_wait_ms;
-use glass_shell::config::BarSettings;
+use glass_shell::config::{BarSettings, BarStat};
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
 use glass_shell::theme::size::BEAD_MIN_TOP_DP;
 use glass_shell::theme::{outlines, surface_radii};
@@ -152,6 +152,7 @@ fn stats() -> Stats {
     Stats {
         cpu: 12,
         cpu_temp: Some(51),
+        cpu_temp_limit: Some(95),
         cpu_sensor: Some("k10temp Tctl".into()),
         memory_used: 8 << 30,
         memory_total: 64 << 30,
@@ -159,6 +160,7 @@ fn stats() -> Stats {
             name: "card".into(),
             busy: 3,
             temp: Some(40),
+            temp_limit: Some(90),
             watts: Some(20),
             memory_used: 1 << 30,
             memory_total: 24 << 30,
@@ -205,8 +207,11 @@ struct Bar {
 }
 
 fn bar(width: u32, scale: f32, output: &str) -> Bar {
-    let settings = BarSettings::default();
-    let hub = Hub::new(state());
+    bar_with(BarSettings::default(), state(), width, scale, output)
+}
+
+fn bar_with(settings: BarSettings, state: State, width: u32, scale: f32, output: &str) -> Bar {
+    let hub = Hub::new(state);
     let (send, ran) = channel();
     let opened = Rc::new(RefCell::new(Vec::new()));
     let seen = opened.clone();
@@ -404,6 +409,74 @@ fn a_narrow_bar_cuts_the_title_and_nothing_else() {
         let left = report.remaining();
         assert!(left.is_empty(), "{width} at {scale}: {left:#?}");
     }
+}
+
+#[test]
+fn hot_and_full_gauges_stay_legible_inside_their_beads_and_turn_orange() {
+    let mut probe = glasswork::Painter::new(1.0, 1.0);
+    let theme = glass_shell::theme::theme("").unwrap();
+    let whole = glasswork::Rect::new(0.0, 0.0, 1.0, 1.0);
+    probe.fill(whole, 0.0, glass_shell::theme::named(&theme, "alarm"));
+    let Item::Quad(alarm, _) = &probe.items[0] else {
+        panic!("a fill is a quad");
+    };
+    let mut hot = stats();
+    let mut card = hot.gpus[0].clone();
+    (card.busy, card.temp, card.memory_used) = (100, Some(88), 23 << 30);
+    hot.gpus.push(card);
+    let mut busy = state();
+    busy.system = Reading::Ready(hot);
+    for (width, scale) in [(5120, 1.0), (1920, 1.0), (1536, 1.25)] {
+        let mut b = bar_with(BarSettings::default(), busy.clone(), width, scale, "A");
+        let (w, h) = b.px;
+        let painter = b.strip.paint(w, h);
+        let fills = |chip: &Chip| {
+            let bead = b.strip.rect(chip).scaled(scale);
+            painter
+                .items
+                .iter()
+                .filter(|i| match i {
+                    Item::Quad(q, _) => {
+                        let [x, y, w, h] = q.rect;
+                        q.c0 == alarm.c0
+                            && x >= bead.x
+                            && x + w <= bead.right()
+                            && y >= bead.y
+                            && y + h <= bead.bottom()
+                    }
+                    _ => false,
+                })
+                .count()
+        };
+        assert_eq!(fills(&Chip::Gpu(0)), 0, "{width} at {scale}");
+        assert_eq!(fills(&Chip::Gpu(1)), 3, "{width} at {scale}");
+        let screen = Screen::new(&painter, b.strip.ui().scale)
+            .base(b.strip.ui().look.theme.ink)
+            .controls(b.strip.ui().controls());
+        let report = audit(&mut b.meas, &painter, &screen);
+        let report = report.allow(FindingKind::Truncated, TITLE, "the title gives way first");
+        let left = report.remaining();
+        assert!(left.is_empty(), "{width} at {scale}: {left:#?}");
+        let texts = b.texts();
+        assert!(b.strip.chips().contains(&Chip::Memory), "{width}");
+        let total = if width < 1920 { "G" } else { "/24G" };
+        for want in ["GPU 0", "GPU 1", total, "23", "88"] {
+            assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+        }
+    }
+}
+
+#[test]
+fn only_the_stats_that_are_set_take_room_on_the_bar() {
+    let settings = BarSettings {
+        stats: vec![BarStat::GpuMemory],
+        ..BarSettings::default()
+    };
+    let b = bar_with(settings, state(), 1920, 1.0, "B");
+    assert_eq!(
+        &b.strip.chips()[..3],
+        [Chip::Apps, Chip::Gpu(0), Chip::Tray(":1.9".into())]
+    );
 }
 
 #[test]
