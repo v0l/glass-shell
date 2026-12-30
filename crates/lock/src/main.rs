@@ -7,6 +7,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, config, out, out_json};
+use glass_shell::config::Settings;
 use glass_shell::logging::REVISION;
 use glass_shell::pam::Secret;
 use glass_shell::theme;
@@ -63,25 +64,31 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<u8> {
     let started = Instant::now();
-    let cx = app::start(
-        "lock",
-        env!("CARGO_PKG_VERSION"),
-        cli.config.clone(),
-        cli.json,
-    )?;
+    let version = env!("CARGO_PKG_VERSION");
     let code = match cli.command {
-        None if cli.daemonize => daemonize(&cx),
-        None => lock_session(&cx, cli.software, cli.report_locked),
-        Some(Verb::Check) => check(&cx),
-        Some(Verb::Auth) => password(&cx),
-        Some(Verb::Finger) => touch(&cx),
-        Some(Verb::Config(verb)) => config(cx, verb),
+        None => {
+            let settings = app::settings_or_default("lock", version, cli.config.clone());
+            if cli.daemonize {
+                daemonize()
+            } else {
+                lock_session(&settings, cli.software, cli.report_locked)
+            }
+        }
+        Some(verb) => {
+            let cx = app::start("lock", version, cli.config.clone(), cli.json)?;
+            match verb {
+                Verb::Check => check(&cx),
+                Verb::Auth => password(&cx),
+                Verb::Finger => touch(&cx),
+                Verb::Config(verb) => config(cx, verb),
+            }
+        }
     }?;
     log::info!("done with code {code} after {:?}", started.elapsed());
     Ok(code)
 }
 
-fn daemonize(cx: &Session) -> Result<u8> {
+fn daemonize() -> Result<u8> {
     let exe = std::env::current_exe().context("find this program")?;
     let mut args: Vec<_> = std::env::args_os()
         .skip(1)
@@ -102,14 +109,14 @@ fn daemonize(cx: &Session) -> Result<u8> {
         return Ok(0);
     }
     let status = child.wait()?;
-    bail!(
-        "the lock screen ended before locking, {status}, see {}",
-        cx.paths.logs.display()
-    )
+    bail!("the lock screen ended before locking, {status}, see its log")
 }
 
-fn lock_session(cx: &Session, software: bool, report: bool) -> Result<u8> {
-    let (service, stack) = auth::service(&cx.settings.lock.pam_service)?;
+fn lock_session(settings: &Settings, software: bool, report: bool) -> Result<u8> {
+    let (service, stack) = auth::service(&settings.lock.pam_service).or_else(|e| {
+        log::error!("{e:#}, trying the usual services");
+        auth::service("")
+    })?;
     let user = auth::user()?;
     log::info!(
         "PAM service {service} from {}: {:?}",
@@ -119,11 +126,19 @@ fn lock_session(cx: &Session, software: bool, report: bool) -> Result<u8> {
     if stack.fingerprint() {
         log::warn!("PAM service {service} also uses the fingerprint reader");
     }
-    let look = theme::look(&cx.settings.theme_text()?)?;
+    let look = settings
+        .theme_text()
+        .and_then(|text| theme::look(&text))
+        .or_else(|e| {
+            log::error!("{e:#}, using the default look");
+            theme::look("")
+        })?;
     let inbox = Inbox::default();
     let core = Core::new(auth::pam(service, user), inbox.clone());
     if report {
-        let screens = outputs::compositor()?.outputs.len();
+        let screens = outputs::compositor()
+            .inspect_err(|e| log::warn!("cannot count the outputs: {e:#}"))
+            .map_or(1, |c| if c.session_lock { c.outputs.len() } else { 1 });
         core.borrow_mut().when_drawn(screens, || {
             let mut stdout = std::io::stdout();
             if let Err(e) = writeln!(stdout, "{LOCKED}").and_then(|()| stdout.flush()) {
@@ -131,14 +146,14 @@ fn lock_session(cx: &Session, software: bool, report: bool) -> Result<u8> {
             }
         });
     }
-    if cx.settings.lock.fingerprint {
-        let tries = cx.settings.lock.fingerprint_tries;
+    if settings.lock.fingerprint {
+        let tries = settings.lock.fingerprint_tries;
         std::thread::spawn(move || {
             finger::watch(tries, |f| inbox.post(Message::Finger(f)));
         });
     }
     let software = software || !hardware_draws();
-    let settings = cx.settings.lock.clone();
+    let settings = settings.lock.clone();
     let (_, ending) = lock_run::run(
         Options {
             software,

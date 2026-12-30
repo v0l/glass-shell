@@ -63,7 +63,7 @@ hyprctl --instance 0 keyword misc:allow_session_lock_restore 1
 hyprctl --instance 0 dispatch exec "$HOME/.cargo/bin/lock"
 ```
 
-Put `misc { allow_session_lock_restore = true }` in `hyprland.conf` to skip the first line. `loginctl terminate-session <id>` (ids from `loginctl`) ends the session instead, losing open work. The log is `~/.local/share/glass-shell/logs/lock_rCURRENT.log`.
+Do not leave that option on in `hyprland.conf`: Hyprland then lets a second `lock` take over one that is still running. `loginctl terminate-session <id>` (ids from `loginctl`) ends the session instead, losing open work. The log is `~/.local/share/glass-shell/logs/lock_rCURRENT.log`.
 
 ## Overlay
 

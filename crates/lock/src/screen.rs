@@ -78,6 +78,16 @@ impl Core {
     pub fn when_drawn(&mut self, outputs: usize, ready: impl FnOnce() + 'static) {
         self.expected = outputs;
         self.ready = Some(Box::new(ready));
+        if outputs == 0 {
+            log::warn!("no output to cover, reporting the lock without one");
+            self.report_ready();
+        }
+    }
+
+    fn report_ready(&mut self) {
+        if let Some(ready) = self.ready.take() {
+            ready();
+        }
     }
 
     pub fn state(&self) -> &State {
@@ -160,10 +170,8 @@ impl Core {
 
     fn drew(&mut self) {
         self.drawn += 1;
-        if self.drawn >= self.expected
-            && let Some(ready) = self.ready.take()
-        {
-            ready();
+        if self.drawn >= self.expected {
+            self.report_ready();
         }
     }
 }

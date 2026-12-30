@@ -32,6 +32,45 @@ pub struct Session {
 pub fn start(name: &str, version: &str, seed: Option<PathBuf>, json: bool) -> Result<Session> {
     let paths = Paths::discover(seed)?;
     let log = Log::start(&paths.logs, name)?;
+    banner(name, version, &paths);
+    let (store, settings) = load(&paths)?;
+    log.set_level(&settings.log.level)?;
+    Ok(Session {
+        paths,
+        store,
+        settings,
+        json,
+    })
+}
+
+pub fn settings_or_default(name: &str, version: &str, seed: Option<PathBuf>) -> Settings {
+    let paths = match Paths::discover(seed) {
+        Ok(paths) => paths,
+        Err(e) => {
+            eprintln!("{name}: using the default settings, {e:#}");
+            return Settings::default();
+        }
+    };
+    let log = Log::start(&paths.logs, name)
+        .inspect_err(|e| eprintln!("{name}: no log, {e:#}"))
+        .ok();
+    banner(name, version, &paths);
+    let settings = match load(&paths) {
+        Ok((_, settings)) => settings,
+        Err(e) => {
+            log::error!("using the default settings: {e:#}");
+            Settings::default()
+        }
+    };
+    if let Some(log) = log
+        && let Err(e) = log.set_level(&settings.log.level)
+    {
+        log::error!("{e:#}");
+    }
+    settings
+}
+
+fn banner(name: &str, version: &str, paths: &Paths) {
     log::info!(
         "{name} {version} ({REVISION}) on {} {}, seed {}, store {}, logs {}",
         std::env::consts::OS,
@@ -40,6 +79,9 @@ pub fn start(name: &str, version: &str, seed: Option<PathBuf>, json: bool) -> Re
         paths.store.display(),
         paths.logs.display()
     );
+}
+
+fn load(paths: &Paths) -> Result<(Store, Settings)> {
     let store = Store::open(&paths.store, &paths.seed)?;
     if let Some(why) = &store.seed_error {
         log::error!("{why}");
@@ -48,14 +90,8 @@ pub fn start(name: &str, version: &str, seed: Option<PathBuf>, json: bool) -> Re
         log::info!("settings read from {}", paths.seed.display());
     }
     let settings = store.settings().context("read the settings")?;
-    log.set_level(&settings.log.level)?;
     log::info!("settings {settings:?}");
-    Ok(Session {
-        paths,
-        store,
-        settings,
-        json,
-    })
+    Ok((store, settings))
 }
 
 pub fn exit(name: &str, result: Result<u8>) -> ExitCode {
