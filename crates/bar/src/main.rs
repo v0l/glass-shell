@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use bar::command::{self, Command, Runner, Tray};
 use bar::panel::{self, Kind, Line, View};
 use bar::popup::{self, Popup, Popups};
@@ -13,7 +13,7 @@ use bar::quick;
 use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, layer};
-use bar::{CLIENT, desktop, gauge, icons, net, notes, power, still, system, todo, tray};
+use bar::{CLIENT, desktop, gauge, icons, net, notes, power, still, system, todo, tray, wifi, nm};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio;
@@ -69,6 +69,8 @@ enum Verb {
         #[arg(long, default_value_t = 1.0)]
         scale: f32,
     },
+    #[command(about = "Print what is read about Wi-Fi and the interfaces, changing nothing")]
+    Network,
     #[command(about = "Print the lines a panel shows")]
     Panel {
         name: PanelName,
@@ -106,6 +108,7 @@ fn run(cli: Cli) -> Result<u8> {
             Some((name, file)) => page_still(&cx, &name, &file, scale),
             None => list_pages(&cx),
         },
+        Some(Verb::Network) => network_verb(&cx),
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
         Some(Verb::Toggle { name }) => {
             runtime()?.block_on(remote::toggle(name))?;
@@ -157,16 +160,15 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
             Err(e) => Reading::Failed(format!("{e:#}")),
         }
     });
-    let mut counters = net::Counters::default();
-    let network = net::read(&mut counters).and_then(|_| {
-        std::thread::sleep(SETTLE);
-        net::read(&mut counters)
-    });
+    let network = read_interfaces();
     State {
         demo: quick::DemoState::default(),
         desktop,
         tray,
         network: Reading::of(network),
+        wifi: Reading::of(read_wifi()),
+        wifi_pick: None,
+        wifi_note: None,
         audio: Reading::of(audio::read(CLIENT)),
         battery: Reading::of(runtime.block_on(power::read())),
         system: Reading::of(
@@ -181,6 +183,87 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         asked: None,
         lit: None,
     }
+}
+
+fn read_interfaces() -> Result<net::Network> {
+    let mut counters = net::Counters::default();
+    net::read(&mut counters)?;
+    std::thread::sleep(SETTLE);
+    net::read(&mut counters)
+}
+
+fn read_wifi() -> Result<wifi::Radio> {
+    let hub = Hub::default();
+    wifi::refresh(&nm::Nm::new()?, &hub);
+    match hub.snapshot().wifi {
+        Reading::Ready(radio) => Ok(radio),
+        Reading::Failed(why) => bail!(why),
+        Reading::Waiting => bail!("nothing was read"),
+    }
+}
+
+fn network_verb(cx: &Session) -> Result<u8> {
+    let state = State {
+        network: Reading::of(read_interfaces()),
+        wifi: Reading::of(read_wifi()),
+        ..State::default()
+    };
+    if cx.json {
+        out_json(&serde_json::json!({ "network": state.network, "wifi": state.wifi }))?;
+    } else {
+        for line in describe_network(&state) {
+            out(&line)?;
+        }
+    }
+    Ok(u8::from(
+        matches!(state.network, Reading::Failed(_)) || matches!(state.wifi, Reading::Failed(_)),
+    ))
+}
+
+fn describe_network(state: &State) -> Vec<String> {
+    let mut all = brief("wifi", &state.wifi, |w| {
+        let mut lines = vec![format!(
+            "adapter {}, radio {}{}",
+            if w.device { "found" } else { "none" },
+            if w.enabled { "on" } else { "off" },
+            if w.hardware_enabled {
+                ""
+            } else {
+                ", off by a hardware switch"
+            }
+        )];
+        lines.extend(w.networks.iter().map(|s| {
+            format!(
+                "{:?} {}%{}{}{}{}",
+                s.ssid,
+                s.strength,
+                if s.secured { " secured" } else { " open" },
+                if s.enterprise { " enterprise" } else { "" },
+                if s.known { " saved" } else { "" },
+                if s.active { " connected" } else { "" },
+            )
+        }));
+        lines
+    });
+    all.extend(brief("network", &state.network, |n| {
+        let mut lines = vec![format!(
+            "default route {}",
+            n.default.as_deref().unwrap_or("none")
+        )];
+        lines.extend(n.interfaces.iter().map(|i| {
+            format!(
+                "{} {:?} {} {:?} down {} up {}",
+                i.name,
+                i.kind,
+                if i.up { "up" } else { "down" },
+                i.addresses,
+                panel::bytes_per_second(i.down_per_s),
+                panel::bytes_per_second(i.up_per_s)
+            )
+        }));
+        lines
+    }));
+    all
 }
 
 fn brief<T>(name: &str, reading: &Reading<T>, ready: impl Fn(&T) -> Vec<String>) -> Vec<String> {
@@ -234,24 +317,7 @@ fn describe(state: &State) -> Vec<String> {
         }
         lines
     }));
-    all.extend(brief("network", &state.network, |n| {
-        let mut lines = vec![format!(
-            "default route {}",
-            n.default.as_deref().unwrap_or("none")
-        )];
-        lines.extend(n.interfaces.iter().map(|i| {
-            format!(
-                "{} {:?} {} {:?} down {} up {}",
-                i.name,
-                i.kind,
-                if i.up { "up" } else { "down" },
-                i.addresses,
-                panel::bytes_per_second(i.down_per_s),
-                panel::bytes_per_second(i.up_per_s)
-            )
-        }));
-        lines
-    }));
+    all.extend(describe_network(state));
     all.extend(brief("audio", &state.audio, |a| {
         let mut lines = vec![format!("server {}", a.server)];
         for (kind, devices, default) in [
@@ -644,6 +710,8 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     });
     let net_hub = hub.clone();
     std::thread::spawn(move || net::watch(net_hub));
+    let (wifi_hub, asks) = (hub.clone(), hub.listen());
+    std::thread::spawn(move || wifi::watch(wifi_hub, asks));
     let runner = Runner::start(settings.clone(), runtime.handle().clone(), tray);
     let warm = Warm::default();
     app::or_software(software, |software| {

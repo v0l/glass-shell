@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use glass_shell::audio::Audio;
@@ -12,6 +13,7 @@ use crate::power::Battery;
 use crate::system::Stats;
 use crate::todo::Item;
 use crate::tray::TrayItem;
+use crate::wifi::{Ask, Radio};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +45,11 @@ pub struct State {
     pub desktop: Reading<Desktop>,
     pub tray: Reading<Vec<TrayItem>>,
     pub network: Reading<Network>,
+    pub wifi: Reading<Radio>,
+    #[serde(skip)]
+    pub wifi_pick: Option<String>,
+    #[serde(skip)]
+    pub wifi_note: Option<String>,
     pub audio: Reading<Audio>,
     pub battery: Reading<Option<Battery>>,
     pub system: Reading<Stats>,
@@ -80,8 +87,20 @@ fn told<T>(reading: &Reading<T>, ready: impl FnOnce(&T) -> String) -> Option<Str
 }
 
 impl State {
-    pub fn log_lines(&self) -> [(&'static str, Option<String>); 5] {
+    pub fn log_lines(&self) -> [(&'static str, Option<String>); 6] {
         [
+            (
+                "wifi",
+                told(&self.wifi, |w| match (w.device, w.enabled) {
+                    (false, _) => "no adapter".into(),
+                    (true, false) => "off".into(),
+                    (true, true) => format!(
+                        "{} networks, connected {}",
+                        w.networks.len(),
+                        w.active().is_some()
+                    ),
+                }),
+            ),
             (
                 "desktop",
                 told(&self.desktop, |d| {
@@ -128,6 +147,7 @@ pub struct Hub {
     generation: AtomicU64,
     wakes: Mutex<Vec<(u64, Wake)>>,
     next: AtomicU64,
+    asks: Mutex<Option<Sender<Ask>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -140,6 +160,19 @@ impl Hub {
             state: Mutex::new(state),
             ..Hub::default()
         })
+    }
+
+    pub fn listen(&self) -> Receiver<Ask> {
+        let (send, receive) = channel();
+        *lock(&self.asks) = Some(send);
+        receive
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        let sent = lock(&self.asks).as_ref().map(|to| to.send(ask));
+        if !matches!(sent, Some(Ok(()))) {
+            log::warn!("nothing is listening for Wi-Fi requests");
+        }
     }
 
     pub fn snapshot(&self) -> State {

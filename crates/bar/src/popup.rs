@@ -41,6 +41,7 @@ const SPARK_DP: f32 = 30.0;
 const SECOND_DP: f32 = 10.0;
 const METER_DP: f32 = 5.0;
 const QUICK_ROWS: f32 = 11.0;
+const PICKED_ROWS: f32 = 3.0;
 const TODO_ROWS: f32 = 14.0;
 
 pub fn field_id() -> Id {
@@ -61,6 +62,13 @@ pub fn mute_id(at: usize) -> Id {
 
 pub fn secret_id() -> Id {
     Id::new("panel-secret")
+}
+
+fn password_key(shown: &[Line]) -> Option<String> {
+    shown.iter().find_map(|line| match line {
+        Line::Password { key, .. } => Some(key.clone()),
+        _ => None,
+    })
 }
 
 pub fn previous_id() -> Id {
@@ -454,7 +462,15 @@ impl Popup {
     fn refresh(&mut self) {
         let state: State = self.hub.snapshot();
         self.seen = Some(self.hub.generation());
+        let asked = password_key(&self.shown);
         self.shown = lines(&self.kind, &state, &self.settings, self.today, self.view);
+        let asks = password_key(&self.shown);
+        if asks != asked {
+            *self.ui.field_mut(secret_id()) = secret_field();
+            if asks.is_some() && asks == state.wifi_pick {
+                self.ui.set_focus(secret_id());
+            }
+        }
     }
 
     fn act(&mut self, act: Act) {
@@ -487,7 +503,11 @@ impl Popup {
                 self.refresh();
             }
             Act::Input(input) => {
-                if let Some(page) = quick::PAGES.get(self.view.page) {
+                let page = match self.kind {
+                    Kind::Network => Some(&quick::NetworkPage as &dyn quick::Page),
+                    _ => quick::PAGES.get(self.view.page).copied(),
+                };
+                if let Some(page) = page {
                     log::info!("{} page: {input:?}", page.name());
                     page.input(input, &self.hub, &self.runner);
                 }
@@ -545,10 +565,7 @@ impl Popup {
     }
 
     fn unlock(&mut self) {
-        let key = self.shown.iter().find_map(|line| match line {
-            Line::Password { key, .. } => Some(key.clone()),
-            _ => None,
-        });
+        let key = password_key(&self.shown);
         let text = Secret::new(self.ui.field_text(secret_id()).to_string());
         *self.ui.field_mut(secret_id()) = secret_field();
         if let Some(key) = key.filter(|_| !text.is_empty()) {
@@ -754,6 +771,10 @@ pub fn size_of(look: &Look, kind: &Kind, shown: &[Line], settings: &BarSettings)
     if *kind == Kind::Todo {
         let m = Metrics::of(&look.theme);
         height = height.max((m.menu_row_h * TODO_ROWS).ceil() as u32);
+    }
+    if *kind == Kind::Network && shown.iter().any(|l| matches!(l, Line::Toggle { .. })) {
+        let m = Metrics::of(&look.theme);
+        height += (m.menu_row_h * PICKED_ROWS).ceil() as u32;
     }
     if *kind != Kind::Quick {
         return (width, height);
@@ -977,6 +998,8 @@ fn closed(hub: &Hub, shown: &Shown) {
     hub.update(|s| {
         if s.open.as_ref() == Some(shown) {
             s.open = None;
+            s.wifi_pick = None;
+            s.wifi_note = None;
         }
     });
 }

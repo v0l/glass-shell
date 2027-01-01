@@ -3,6 +3,7 @@ pub mod desktop;
 pub mod gauge;
 pub mod icons;
 pub mod net;
+pub mod nm;
 pub mod notes;
 pub mod panel;
 pub mod popup;
@@ -16,5 +17,6 @@ pub mod strip;
 pub mod system;
 pub mod todo;
 pub mod tray;
+pub mod wifi;
 
 pub const CLIENT: &std::ffi::CStr = c"glass-shell bar";

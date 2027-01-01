@@ -133,11 +133,14 @@ bar still bar.png        # draw the bar with the current readings off screen; --
 bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
 bar toggle quick         # quick settings, for a keybind
-bar pages                # the quick settings pages; `bar pages demo demo.png` draws one
+bar pages                # the quick settings pages; `bar pages network net.png` draws one
+bar network              # Wi-Fi networks, interfaces and addresses as read, changing nothing
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
-It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings (load, temperature and memory used of the total, each a cell that fills and turns orange when high), tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, click the battery for its state and time left. On a narrow screen the system readings give way first.
+It shows an Applications button, workspaces and the window title (Hyprland), GPU, CPU, fan and memory readings (load, temperature and memory used of the total, each a cell that fills and turns orange when high), tray, network, volume, battery, todo, notifications, clock and a power menu. Applications runs `bar.launcher`. Click any of them for its panel; power actions ask first. Right click a tray icon for its menu. Scroll over workspaces or volume to step them, or over the fan reading to change profile. Middle click volume to mute or the bell to pause notifications, click the battery for its state and time left.
+
+The network item shows the wired or Wi-Fi icon, the signal strength and the address, or offline. Its panel and the quick settings network page list Wi-Fi networks: click one to connect, type its password if asked, disconnect or forget it, and switch Wi-Fi on and off. Wi-Fi needs NetworkManager; passwords are handed to it and kept by it.
 
 The todo list is `~/.local/share/todo.txt`, one task per line, ticked ones starting with `x `. The notification button needs `notifications` running. NVIDIA readings come from NVML, AMD from sysfs, fan profiles from `fan_dir`.
 
@@ -232,7 +235,7 @@ Logs are in `~/.local/share/glass-shell/logs/`. `GLASS_SHELL_LOG=debug` sets the
 
 `lock` uses `nonstick` for PAM (maintained, safe, and it wipes its C answers, where `pam` and `pam-client` have had no release for years) and `zeroizing-alloc` so freed Rust copies of the password are wiped too. It talks to fprintd with `zbus`.
 
-`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`. The notification daemon serves the session bus with `zbus` and reads notification markup with `quick-xml`.
+`log` with `flexi_logger` (rotating file, level at run time) and `log-panics`. Settings are in SQLite (`rusqlite`, `rusqlite_migration`) so later shell apps can share one store. Wi-Fi goes to NetworkManager over D-Bus with `nmrs` (MIT, maintained, built on `zbus`), which is what Debian, Ubuntu and Fedora desktops run; it sits behind `wifi::Backend` so iwd can follow. Desktop entries come from `freedesktop-desktop-entry`, matching from `nucleo-matcher` (the Helix matcher), arguments from `clap`, time from `jiff`. The notification daemon serves the session bus with `zbus` and reads notification markup with `quick-xml`.
 
 The bar reads Hyprland with `hyprland` (the community IPC crate, typed replies and events, GPL-3.0-or-later), the tray with `system-tray` (StatusNotifier host, watcher and menus), UPower with `zbus`, interfaces and traffic with `netdev`, and sound with `pulseaudio` (pure Rust, speaks to PipeWire's PulseAudio server, so no libpipewire at build time). Theme icons come from `freedesktop-icons`, The clipboard comes from `wl-clipboard-rs`. System readings come from `sysinfo` (MIT), `nvml-wrapper` (MIT or Apache-2.0) and `amdgpu-sysfs` (LGPL-3.0-or-later); the todo file is watched with `notify`.
 

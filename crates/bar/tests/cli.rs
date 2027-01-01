@@ -57,10 +57,22 @@ fn fake_hyprland(root: &Path) -> Arc<Mutex<Vec<String>>> {
 }
 
 #[test]
+fn network_prints_what_was_read_and_says_when_networkmanager_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let told = run(dir.path(), &["network"]);
+    let text = String::from_utf8_lossy(&told.stdout);
+    assert!(text.contains("wifi\tfailed: NetworkManager"), "{text}");
+    assert!(text.contains("network\tdefault route"), "{text}");
+    assert!(!told.status.success());
+    let json = run(dir.path(), &["network", "--json"]);
+    assert!(String::from_utf8_lossy(&json.stdout).contains("\"wifi\""));
+}
+
+#[test]
 fn pages_are_listed_and_drawn_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let listed = run(dir.path(), &["pages"]);
-    assert_eq!(String::from_utf8_lossy(&listed.stdout), "demo\tDemo\n");
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), "network\tNetwork\ndemo\tDemo\n");
     let json = run(dir.path(), &["pages", "--json"]);
     assert!(String::from_utf8_lossy(&json.stdout).contains("\"demo\""));
     let file = dir.path().join("demo.png");

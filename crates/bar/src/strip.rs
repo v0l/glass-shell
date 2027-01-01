@@ -315,7 +315,18 @@ fn model(state: &State, output: &str, settings: &BarSettings, clock: String) -> 
     match &state.network {
         Reading::Ready(net) => {
             let text = match net.route() {
-                Some(route) => route.addresses.first().unwrap_or(&route.name).clone(),
+                Some(route) => {
+                    let address = route.addresses.first().unwrap_or(&route.name);
+                    let signal = state
+                        .wifi
+                        .ready()
+                        .filter(|_| route.kind == NetKind::Wifi)
+                        .and_then(|w| w.active());
+                    match signal {
+                        Some(spot) => format!("{}% {address}", spot.strength),
+                        None => address.clone(),
+                    }
+                }
                 None => "offline".into(),
             };
             right.push(Seen::new(Chip::Network, text).icon());

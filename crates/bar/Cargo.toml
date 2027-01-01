@@ -16,6 +16,7 @@ serde_json.workspace = true
 toml.workspace = true
 hyprland = { version = "0.4.0-beta.3", default-features = false, features = ["data", "dispatch", "listener", "tokio"] }
 netdev = "0.48"
+nmrs = "3.5"
 system-tray = "0.8"
 zbus = { workspace = true, features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }

@@ -57,7 +57,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn new(label: impl Into<String>, act: Act) -> Entry {
+    pub(crate) fn new(label: impl Into<String>, act: Act) -> Entry {
         Entry {
             label: label.into(),
             detail: String::new(),
@@ -68,12 +68,12 @@ impl Entry {
         }
     }
 
-    fn detail(mut self, detail: impl Into<String>) -> Entry {
+    pub(crate) fn detail(mut self, detail: impl Into<String>) -> Entry {
         self.detail = detail.into();
         self
     }
 
-    fn marked(mut self, marked: bool) -> Entry {
+    pub(crate) fn marked(mut self, marked: bool) -> Entry {
         self.marked = marked;
         self
     }
@@ -269,7 +269,7 @@ fn volume(audio: &Audio, settings: &BarSettings) -> Vec<Line> {
     lines
 }
 
-fn interface(i: &Interface, default: bool) -> Line {
+pub(crate) fn interface(i: &Interface, default: bool) -> Line {
     let detail = match i.addresses.first() {
         Some(address) => address.clone(),
         None if i.up => "no address".into(),
@@ -590,7 +590,14 @@ pub fn lines(
             Reading::Waiting => vec![Line::Note("Reading the sound server".into())],
             Reading::Failed(why) => vec![Line::Note(why.clone())],
         },
-        Kind::Network => network(state, settings, view.bridges),
+        Kind::Network => {
+            let mut out = crate::quick::wifi_lines(state);
+            if !out.is_empty() {
+                out.push(Line::Rule);
+            }
+            out.extend(network(state, settings, view.bridges));
+            out
+        }
         Kind::Battery => battery(state),
         Kind::Menu(address) => menu(state, address),
         Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state),

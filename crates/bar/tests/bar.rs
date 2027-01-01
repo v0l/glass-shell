@@ -92,6 +92,9 @@ fn state() -> State {
     };
     State {
         demo: Default::default(),
+        wifi: Default::default(),
+        wifi_pick: None,
+        wifi_note: None,
         desktop: Reading::Ready(Desktop {
             monitors: vec![Monitor {
                 name: "A".into(),
@@ -820,9 +823,68 @@ fn the_volume_panel_mutes_and_slides_the_default_sink() {
 }
 
 #[test]
+fn the_network_page_joins_disconnects_and_forgets() {
+    use bar::quick::{Input, Password};
+    use bar::wifi::{Ask, Radio, Spot};
+    let spot = |ssid: &str, secured, known, active| Spot {
+        ssid: ssid.into(),
+        strength: 60,
+        secured,
+        known,
+        active,
+        ..Spot::default()
+    };
+    let mut p = panel(Kind::Quick, 1.25);
+    let asks = p.hub.listen();
+    p.hub.update(|s| {
+        s.wifi = Reading::Ready(Radio {
+            device: true,
+            enabled: true,
+            hardware_enabled: true,
+            networks: vec![
+                spot("Home", true, true, true),
+                spot("Cafe", false, false, false),
+                spot("Flat", true, false, false),
+            ],
+        })
+    });
+    p.settle();
+
+    let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
+    p.click(line_id(toggle));
+    assert_eq!(asks.try_recv(), Ok(Ask::Enable(false)));
+
+    let cafe = p.entry("Cafe");
+    p.click(line_id(cafe));
+    assert_eq!(asks.try_recv(), Ok(Ask::Connect("Cafe".into(), None)));
+
+    let flat = p.entry("Flat");
+    p.click(line_id(flat));
+    p.popup.input(Event::Text("canary-pw".into()));
+    p.settle();
+    key(&mut p, KeyName::Enter);
+    let password = Password(glass_shell::pam::Secret::new("canary-pw".into()));
+    let sent = Ask::Connect("Flat".into(), Some(password.clone()));
+    assert_eq!(asks.try_recv(), Ok(sent));
+    assert_eq!(p.popup.ui().field_text(secret_id()), "");
+    assert!(!format!("{:?}", Input::Submitted("Flat".into(), password)).contains("canary"));
+
+    let home = p.entry("Home");
+    p.click(line_id(home));
+    let disconnect = p.entry("Disconnect");
+    p.click(line_id(disconnect));
+    assert_eq!(asks.try_recv(), Ok(Ask::Disconnect));
+    let forget = p.entry("Forget");
+    p.click(line_id(forget));
+    assert_eq!(asks.try_recv(), Ok(Ask::Forget("Home".into())));
+}
+
+#[test]
 fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
     for scale in [1.0, 1.25] {
         let mut p = panel(Kind::Quick, scale);
+        p.popup = p.popup.page(1);
+        p.settle();
         let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
         p.click(line_id(toggle));
         assert!(p.hub.snapshot().demo.off);
