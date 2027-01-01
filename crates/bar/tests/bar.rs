@@ -396,6 +396,55 @@ fn the_scrim_fades_downward_past_the_bar_without_taking_room_or_clicks() {
 }
 
 #[test]
+fn two_gpus_at_1280_drop_whole_readings_in_order_and_cut_nothing_off() {
+    let mut system = stats();
+    system.gpus.push(system.gpus[0].clone());
+    let dropped_first = [
+        Chip::Memory,
+        Chip::Fans,
+        Chip::Cpu,
+        Chip::Gpu(0),
+        Chip::Gpu(1),
+    ];
+    for (items, scale) in [(1, 1.0), (2, 1.25), (6, 1.0)] {
+        let mut crowded = state();
+        crowded.system = Reading::Ready(system.clone());
+        crowded.tray = Reading::Ready(
+            (0..items)
+                .map(|i| tray_item(&format!(":1.{i}"), false))
+                .collect(),
+        );
+        let mut b = bar_with(BarSettings::default(), crowded, 1280, scale, "A");
+        let kept: Vec<bool> = dropped_first
+            .iter()
+            .map(|c| b.strip.chips().contains(c))
+            .collect();
+        assert!(kept.is_sorted(), "{items}: {kept:?}");
+        assert!(!kept[0] && kept[4], "{items}: {kept:?}");
+        assert!(kept[3] || items > 2, "{items}: {kept:?}");
+        let mut end = 0.0;
+        for chip in b.strip.chips() {
+            let r = b.strip.rect(chip);
+            assert!(r.w > 0.0 && r.x >= end, "{items} {chip:?}: {r:?}");
+            end = r.right();
+        }
+        assert!(end <= 1280.0, "{items}: {end}");
+        let (w, h) = b.px;
+        let painter = b.strip.paint(w, h);
+        let screen = Screen::new(&painter, b.strip.ui().scale)
+            .base(b.strip.ui().look.theme.ink)
+            .controls(b.strip.ui().controls());
+        let report = audit(&mut b.meas, &painter, &screen).allow(
+            FindingKind::Truncated,
+            TITLE,
+            "the title gives way first",
+        );
+        let left = report.remaining();
+        assert!(left.is_empty(), "{items}: {left:?}");
+    }
+}
+
+#[test]
 fn a_narrow_bar_cuts_the_title_and_nothing_else() {
     for (width, scale) in [(1280, 1.0), (640, 1.25), (1536, 1.25)] {
         let mut b = bar(width, scale, "A");
