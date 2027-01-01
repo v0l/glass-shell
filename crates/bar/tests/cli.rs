@@ -69,12 +69,23 @@ fn network_prints_what_was_read_and_says_when_networkmanager_is_missing() {
 }
 
 #[test]
+fn bluetooth_says_when_bluez_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let told = run(dir.path(), &["bluetooth"]);
+    let text = String::from_utf8_lossy(&told.stdout);
+    assert!(text.contains("bluetooth\tfailed: BlueZ"), "{text}");
+    assert!(!told.status.success());
+    let json = run(dir.path(), &["bluetooth", "--json"]);
+    assert!(String::from_utf8_lossy(&json.stdout).contains("\"failed\""));
+}
+
+#[test]
 fn pages_are_listed_and_drawn_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let listed = run(dir.path(), &["pages"]);
     assert_eq!(
         String::from_utf8_lossy(&listed.stdout),
-        "network\tNetwork\nsound\tSound\ndemo\tDemo\n"
+        "network\tNetwork\nbluetooth\tBluetooth\nsound\tSound\ndemo\tDemo\n"
     );
     let json = run(dir.path(), &["pages", "--json"]);
     assert!(String::from_utf8_lossy(&json.stdout).contains("\"demo\""));
@@ -131,6 +142,7 @@ fn check_prints_what_each_item_read_and_fails_for_the_ones_it_could_not() {
         "tray\tfailed:",
         "network\tdefault route",
         "audio\tfailed:",
+        "bluetooth\tfailed:",
         "battery\tfailed:",
         "clock\t",
     ] {

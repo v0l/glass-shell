@@ -18,6 +18,7 @@ pub enum Kind {
     Volume,
     Battery,
     Network,
+    Bluetooth,
     Menu(String),
     System,
     Todo,
@@ -629,6 +630,7 @@ pub fn lines(
             out
         }
         Kind::Battery => battery(state),
+        Kind::Bluetooth => crate::quick::Page::lines(&crate::quick::BluetoothPage, state, settings),
         Kind::Menu(address) => menu(state, address),
         Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state, settings),
     }

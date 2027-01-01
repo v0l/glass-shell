@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use glass_shell::audio::Audio;
 use serde::Serialize;
@@ -13,7 +14,8 @@ use crate::power::Battery;
 use crate::system::Stats;
 use crate::todo::Item;
 use crate::tray::TrayItem;
-use crate::wifi::{Ask, Radio};
+use crate::wifi::Radio;
+use crate::{bluetooth, wifi};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,6 +52,13 @@ pub struct State {
     pub wifi_pick: Option<String>,
     #[serde(skip)]
     pub wifi_note: Option<String>,
+    pub bluetooth: Reading<bluetooth::Radio>,
+    #[serde(skip)]
+    pub bt_pick: Option<String>,
+    #[serde(skip)]
+    pub bt_note: Option<String>,
+    #[serde(skip)]
+    pub bt_prompt: Option<bluetooth::Prompt>,
     pub audio: Reading<Audio>,
     pub battery: Reading<Option<Battery>>,
     pub system: Reading<Stats>,
@@ -87,8 +96,19 @@ fn told<T>(reading: &Reading<T>, ready: impl FnOnce(&T) -> String) -> Option<Str
 }
 
 impl State {
-    pub fn log_lines(&self) -> [(&'static str, Option<String>); 6] {
+    pub fn log_lines(&self) -> [(&'static str, Option<String>); 7] {
         [
+            (
+                "bluetooth",
+                told(&self.bluetooth, |b| {
+                    format!(
+                        "{} adapters, {} devices, {} connected",
+                        b.adapters.len(),
+                        b.devices.len(),
+                        b.devices.iter().filter(|d| d.connected).count()
+                    )
+                }),
+            ),
             (
                 "wifi",
                 told(&self.wifi, |w| match (w.device, w.enabled) {
@@ -147,7 +167,49 @@ pub struct Hub {
     generation: AtomicU64,
     wakes: Mutex<Vec<(u64, Wake)>>,
     next: AtomicU64,
-    asks: Mutex<Option<Sender<Ask>>>,
+    pub wifi: Mailbox<wifi::Ask>,
+    pub bluetooth: Mailbox<bluetooth::Ask>,
+}
+
+pub struct Mailbox<T>(Mutex<Option<Sender<T>>>);
+
+impl<T> Default for Mailbox<T> {
+    fn default() -> Self {
+        Mailbox(Mutex::new(None))
+    }
+}
+
+impl<T> Mailbox<T> {
+    pub fn listen(&self) -> Receiver<T> {
+        let (send, receive) = channel();
+        *lock(&self.0) = Some(send);
+        receive
+    }
+
+    pub fn send(&self, ask: T) {
+        let sent = lock(&self.0).as_ref().map(|to| to.send(ask));
+        if !matches!(sent, Some(Ok(()))) {
+            log::warn!("nothing is listening for {}", std::any::type_name::<T>());
+        }
+    }
+}
+
+pub fn attempt(
+    topic: &str,
+    doing: &str,
+    run: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let started = Instant::now();
+    log::info!("{topic}: {doing}");
+    let done = run();
+    match &done {
+        Ok(()) => log::info!("{topic}: {doing} done after {:?}", started.elapsed()),
+        Err(why) => log::error!(
+            "{topic}: {doing} failed after {:?}: {why}",
+            started.elapsed()
+        ),
+    }
+    done
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -162,16 +224,20 @@ impl Hub {
         })
     }
 
-    pub fn listen(&self) -> Receiver<Ask> {
-        let (send, receive) = channel();
-        *lock(&self.asks) = Some(send);
-        receive
-    }
-
-    pub fn ask(&self, ask: Ask) {
-        let sent = lock(&self.asks).as_ref().map(|to| to.send(ask));
-        if !matches!(sent, Some(Ok(()))) {
-            log::warn!("nothing is listening for Wi-Fi requests");
+    pub fn store<T>(
+        &self,
+        topic: &str,
+        read: Reading<T>,
+        put: impl FnOnce(&mut State, Reading<T>),
+    ) {
+        let failed = match &read {
+            Reading::Failed(why) => Some(why.clone()),
+            _ => None,
+        };
+        if self.update(|s| put(s, read))
+            && let Some(why) = failed
+        {
+            log::warn!("{topic}: {why}");
         }
     }
 

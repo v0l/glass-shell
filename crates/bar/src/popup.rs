@@ -463,11 +463,12 @@ impl Popup {
         let state: State = self.hub.snapshot();
         self.seen = Some(self.hub.generation());
         let asked = password_key(&self.shown);
+        let paired = state.bt_prompt.as_ref().map(|p| p.address.clone());
         self.shown = lines(&self.kind, &state, &self.settings, self.today, self.view);
         let asks = password_key(&self.shown);
         if asks != asked {
             *self.ui.field_mut(secret_id()) = secret_field();
-            if asks.is_some() && asks == state.wifi_pick {
+            if asks.is_some() && (asks == state.wifi_pick || asks == paired) {
                 self.ui.set_focus(secret_id());
             }
         }
@@ -505,6 +506,7 @@ impl Popup {
             Act::Input(input) => {
                 let page = match self.kind {
                     Kind::Network => Some(&quick::NetworkPage as &dyn quick::Page),
+                    Kind::Bluetooth => Some(&quick::BluetoothPage as &dyn quick::Page),
                     _ => quick::PAGES.get(self.view.page).copied(),
                 };
                 if let Some(page) = page {
@@ -772,7 +774,9 @@ pub fn size_of(look: &Look, kind: &Kind, shown: &[Line], settings: &BarSettings)
         let m = Metrics::of(&look.theme);
         height = height.max((m.menu_row_h * TODO_ROWS).ceil() as u32);
     }
-    if *kind == Kind::Network && shown.iter().any(|l| matches!(l, Line::Toggle { .. })) {
+    if matches!(kind, Kind::Network | Kind::Bluetooth)
+        && shown.iter().any(|l| matches!(l, Line::Toggle { .. }))
+    {
         let m = Metrics::of(&look.theme);
         height += (m.menu_row_h * PICKED_ROWS).ceil() as u32;
     }
@@ -1000,8 +1004,13 @@ fn closed(hub: &Hub, shown: &Shown) {
             s.open = None;
             s.wifi_pick = None;
             s.wifi_note = None;
+            s.bt_pick = None;
+            s.bt_note = None;
         }
     });
+    if matches!(shown.kind, Kind::Bluetooth | Kind::Quick) {
+        hub.bluetooth.send(crate::bluetooth::Ask::Close);
+    }
 }
 
 #[cfg(test)]

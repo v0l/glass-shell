@@ -18,7 +18,13 @@ const POWER: &str = "M11 2H13V12H11z M7 4.5L8 6.2C6 7.5 5 9.6 5 12C5 16 8 19 12 
 const SLIDERS: &str =
     "M2 6h9v3H2z M13 3h5v9h-5z M20 6h2v3h-2z M2 15h2v3H2z M6 12h5v9H6z M13 15h9v3h-9z";
 
-pub const DRAWN: [fn() -> Option<Icon>; 6] = [wired, wifi, bell, list, power, sliders];
+const BLUETOOTH: &str = "M11 2L18 8L14 12L18 16L11 22V14.8L7.4 18.4L6 17L11 12L6 7L7.4 5.6L11 9.2z M13 6.2V9.9L15 8z M13 14.1V17.8L15 16z";
+
+pub const DRAWN: [fn() -> Option<Icon>; 7] = [wired, wifi, bluetooth, bell, list, power, sliders];
+
+pub fn bluetooth() -> Option<Icon> {
+    Icon::custom("glass-shell.bluetooth", BLUETOOTH, 24.0, 24.0).ok()
+}
 
 pub fn sliders() -> Option<Icon> {
     Icon::custom("glass-shell.sliders", SLIDERS, 24.0, 24.0).ok()

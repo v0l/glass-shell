@@ -29,6 +29,7 @@ amdgpu-sysfs = "0.22"
 notify = "9"
 xdg = "3"
 notifications = { version = "0.1.0", path = "../notifications" }
+bluer = { version = "0.17.4", features = ["bluetoothd"] }
 
 [dev-dependencies]
 glasswork = { workspace = true, features = ["check"] }

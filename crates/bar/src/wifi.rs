@@ -1,13 +1,13 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 use serde::Serialize;
 
 use crate::nm::Nm;
 use crate::quick::Password;
-use crate::state::{Hub, Reading};
+use crate::state::{Hub, Reading, attempt};
 
 const EVERY: Duration = Duration::from_secs(5);
 
@@ -90,34 +90,23 @@ pub fn refresh(backend: &dyn Backend, hub: &Hub) {
             .sort_by_key(|s| (!s.active, u8::MAX - s.strength, s.ssid.clone()));
         radio
     });
-    let read = Reading::of(read);
-    let failed = match &read {
-        Reading::Failed(why) => Some(why.clone()),
-        _ => None,
-    };
-    if hub.update(|s| s.wifi = read)
-        && let Some(why) = failed
-    {
-        log::warn!("wifi: {why}");
-    }
+    hub.store("wifi", Reading::of(read), |s, read| s.wifi = read);
 }
 
 pub fn apply(backend: &dyn Backend, ask: &Ask, hub: &Hub) -> Result<()> {
     let doing = ask.doing();
-    let started = Instant::now();
-    log::info!("wifi: {doing}");
     hub.update(|s| s.wifi_note = Some(format!("Trying to {doing}")));
-    let done = ask.run(backend).map_err(|e| {
-        let why = format!("{e:#}");
-        match ask {
-            Ask::Connect(_, Some(p)) if !p.0.is_empty() => why.replace(p.0.as_str(), "<redacted>"),
-            _ => why,
-        }
+    let done = attempt("wifi", &doing, || {
+        ask.run(backend).map_err(|e| {
+            let why = format!("{e:#}");
+            match ask {
+                Ask::Connect(_, Some(p)) if !p.0.is_empty() => {
+                    why.replace(p.0.as_str(), "<redacted>")
+                }
+                _ => why,
+            }
+        })
     });
-    match &done {
-        Ok(()) => log::info!("wifi: {doing} done after {:?}", started.elapsed()),
-        Err(why) => log::error!("wifi: {doing} failed after {:?}: {why}", started.elapsed()),
-    }
     hub.update(|s| {
         s.wifi_note = done
             .as_ref()

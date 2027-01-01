@@ -1,3 +1,5 @@
+pub mod bluetooth;
+pub mod bluez;
 pub mod command;
 pub mod desktop;
 pub mod gauge;

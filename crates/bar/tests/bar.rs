@@ -92,6 +92,25 @@ fn state() -> State {
         windows,
     };
     State {
+        bluetooth: Reading::Ready(bar::bluetooth::Radio {
+            adapters: vec![bar::bluetooth::Adapter {
+                name: "hci0".into(),
+                powered: true,
+                ..Default::default()
+            }],
+            devices: vec![bar::bluetooth::Device {
+                adapter: "hci0".into(),
+                address: "AA:BB:CC:DD:EE:FF".into(),
+                name: Some("Headphones".into()),
+                paired: true,
+                connected: true,
+                battery: Some(70),
+                ..Default::default()
+            }],
+        }),
+        bt_pick: None,
+        bt_note: None,
+        bt_prompt: None,
         demo: Default::default(),
         wifi: Default::default(),
         wifi_pick: None,
@@ -324,6 +343,7 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
                 Chip::Memory,
                 Chip::Tray(":1.9".into()),
                 Chip::Network,
+                Chip::Bluetooth,
                 Chip::Volume,
                 Chip::Battery,
                 Chip::Todo,
@@ -918,7 +938,7 @@ fn the_sound_page_picks_devices_and_profiles_and_sets_app_volumes() {
     for scale in [1.0, 1.25] {
         let fake = Fake::new(audio.clone());
         let mut p = panel(Kind::Quick, scale);
-        p.popup = p.popup.page(1);
+        p.popup = p.popup.page(2);
         follow(&mut p, &fake);
         let entry =
             |p: &mut Panel, name: &str| p.line(|l| matches!(l, Line::Entry(e) if e.label == name));
@@ -979,7 +999,7 @@ fn the_network_page_joins_disconnects_and_forgets() {
         ..Spot::default()
     };
     let mut p = panel(Kind::Quick, 1.25);
-    let asks = p.hub.listen();
+    let asks = p.hub.wifi.listen();
     p.hub.update(|s| {
         s.wifi = Reading::Ready(Radio {
             device: true,
@@ -1027,7 +1047,7 @@ fn the_network_page_joins_disconnects_and_forgets() {
 fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
     for scale in [1.0, 1.25] {
         let mut p = panel(Kind::Quick, scale);
-        p.popup = p.popup.page(2);
+        p.popup = p.popup.page(3);
         p.settle();
         let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
         p.click(line_id(toggle));

@@ -1,6 +1,8 @@
 use glass_shell::config::BarSettings;
 use glass_shell::pam::Secret;
 
+use crate::bluetooth::{self, Device, Reply, Wanted};
+
 use crate::command::{Command, Runner};
 use crate::net::Kind;
 use crate::panel::{Act, Entry, Line, interface};
@@ -23,6 +25,7 @@ pub enum Input {
     Slid(String, u32),
     Submitted(String, Password),
     Wifi(Ask),
+    Bluetooth(bluetooth::Ask),
 }
 
 pub trait Page: Sync {
@@ -32,7 +35,146 @@ pub trait Page: Sync {
     fn input(&self, input: Input, hub: &Hub, runner: &Runner);
 }
 
-pub const PAGES: &[&dyn Page] = &[&NetworkPage, &Sound, &Demo];
+pub const PAGES: &[&dyn Page] = &[&NetworkPage, &BluetoothPage, &Sound, &Demo];
+
+fn act(label: &str, ask: bluetooth::Ask) -> Line {
+    Line::Entry(Entry::new(label, Act::Input(Input::Bluetooth(ask))))
+}
+
+fn prompt_lines(prompt: &bluetooth::Prompt) -> Vec<Line> {
+    let name = &prompt.name;
+    let yes = || act("Pair", bluetooth::Ask::Reply(Reply::Yes));
+    let code = |what: &str| Line::Password {
+        key: prompt.address.clone(),
+        hint: format!("{what} for {name}, then Enter"),
+    };
+    let mut out = match &prompt.wanted {
+        Wanted::Pin => vec![code("PIN")],
+        Wanted::Passkey => vec![code("Passkey")],
+        Wanted::Confirm(passkey) => {
+            vec![Line::Note(format!("Does {name} show {passkey:06}?")), yes()]
+        }
+        Wanted::Authorize => vec![Line::Note(format!("Pair with {name}?")), yes()],
+        Wanted::Show(code) => vec![Line::Note(format!("Type {code} on {name}, then Enter"))],
+    };
+    if !matches!(prompt.wanted, Wanted::Show(_)) {
+        out.push(act("Cancel", bluetooth::Ask::Reply(Reply::No)));
+    }
+    out
+}
+
+fn device_line(device: &Device) -> Line {
+    let mut detail = vec![match (device.connected, device.paired) {
+        (true, _) => "connected".to_string(),
+        (false, true) => "paired".to_string(),
+        (false, false) => "new".to_string(),
+    }];
+    detail.extend(device.battery.map(|b| format!("battery {b}%")));
+    let key = device.id().key();
+    Line::Entry(
+        Entry::new(device.label(), Act::Input(Input::Chosen(key)))
+            .detail(detail.join(", "))
+            .marked(device.connected),
+    )
+}
+
+fn device_actions(device: &Device) -> Vec<Line> {
+    use bluetooth::Ask;
+    let id = device.id();
+    let mut out = vec![match (device.connected, device.paired) {
+        (true, _) => act("Disconnect", Ask::Disconnect(id.clone())),
+        (false, true) => act("Connect", Ask::Connect(id.clone())),
+        (false, false) => act("Pair", Ask::Pair(id.clone())),
+    }];
+    if device.paired {
+        let label = if device.trusted {
+            "Stop trusting"
+        } else {
+            "Trust"
+        };
+        out.push(act(label, Ask::Trust(id.clone(), !device.trusted)));
+        out.push(act("Remove", Ask::Remove(id)));
+    }
+    out
+}
+
+pub struct BluetoothPage;
+
+impl Page for BluetoothPage {
+    fn name(&self) -> &'static str {
+        "bluetooth"
+    }
+
+    fn title(&self) -> &'static str {
+        "Bluetooth"
+    }
+
+    fn lines(&self, state: &State, _: &BarSettings) -> Vec<Line> {
+        let radio = match &state.bluetooth {
+            Reading::Waiting => return vec![Line::Note("Reading Bluetooth".into())],
+            Reading::Failed(why) => return vec![Line::Note(why.clone())],
+            Reading::Ready(radio) => radio,
+        };
+        if radio.adapters.is_empty() {
+            return vec![Line::Note("No Bluetooth adapter".into())];
+        }
+        let mut out = Vec::new();
+        out.extend(state.bt_note.clone().map(Line::Note));
+        if let Some(prompt) = &state.bt_prompt {
+            out.extend(prompt_lines(prompt));
+            out.push(Line::Rule);
+        }
+        let several = radio.adapters.len() > 1;
+        for adapter in &radio.adapters {
+            out.push(Line::Toggle {
+                key: adapter.name.clone(),
+                label: match several {
+                    true => format!("Bluetooth {}", adapter.alias),
+                    false => "Bluetooth".into(),
+                },
+                on: adapter.powered,
+            });
+            if !adapter.powered {
+                continue;
+            }
+            for device in radio.devices.iter().filter(|d| {
+                d.adapter == adapter.name && (d.paired || d.connected || d.name.is_some())
+            }) {
+                out.push(device_line(device));
+                if state.bt_pick == Some(device.id().key()) {
+                    out.extend(device_actions(device));
+                }
+            }
+            let label = match adapter.scanning {
+                true => "Stop scanning",
+                false => "Scan",
+            };
+            let scan = bluetooth::Ask::Scan(adapter.name.clone(), !adapter.scanning);
+            out.push(act(label, scan));
+        }
+        out
+    }
+
+    fn input(&self, input: Input, hub: &Hub, _: &Runner) {
+        match input {
+            Input::Chosen(key) => {
+                hub.update(|s| {
+                    s.bt_pick = (s.bt_pick.as_ref() != Some(&key)).then_some(key);
+                    s.bt_note = None;
+                });
+            }
+            Input::Toggled(adapter, on) => {
+                hub.bluetooth.send(bluetooth::Ask::Power(adapter, on));
+            }
+            Input::Submitted(_, text) => {
+                let reply = bluetooth::Ask::Reply(Reply::Text(text));
+                hub.bluetooth.send(reply);
+            }
+            Input::Bluetooth(ask) => hub.bluetooth.send(ask),
+            Input::Wifi(_) | Input::Slid(..) => {}
+        }
+    }
+}
 
 const WIFI_RADIO: &str = "wifi";
 
@@ -115,7 +257,7 @@ fn pick(radio: Option<&Radio>, ssid: String, hub: &Hub) {
         return;
     };
     if !spot.secured && !spot.known && !spot.active {
-        hub.ask(Ask::Connect(ssid, None));
+        hub.wifi.send(Ask::Connect(ssid, None));
         return;
     }
     hub.update(|s| {
@@ -164,10 +306,12 @@ impl Page for NetworkPage {
     fn input(&self, input: Input, hub: &Hub, _: &Runner) {
         match input {
             Input::Chosen(ssid) => pick(hub.snapshot().wifi.ready(), ssid, hub),
-            Input::Toggled(_, on) => hub.ask(Ask::Enable(on)),
-            Input::Submitted(ssid, password) => hub.ask(Ask::Connect(ssid, Some(password))),
-            Input::Wifi(ask) => hub.ask(ask),
-            Input::Slid(..) => {}
+            Input::Toggled(_, on) => hub.wifi.send(Ask::Enable(on)),
+            Input::Submitted(ssid, password) => {
+                hub.wifi.send(Ask::Connect(ssid, Some(password)));
+            }
+            Input::Wifi(ask) => hub.wifi.send(ask),
+            Input::Slid(..) | Input::Bluetooth(_) => {}
         }
     }
 }
@@ -279,7 +423,7 @@ impl Page for Demo {
             Input::Toggled(_, on) => s.demo.off = !on,
             Input::Slid(_, value) => s.demo.level = Some(value),
             Input::Submitted(_, password) => s.demo.unlocked = !password.0.is_empty(),
-            Input::Wifi(_) => {}
+            Input::Wifi(_) | Input::Bluetooth(_) => {}
         });
     }
 }

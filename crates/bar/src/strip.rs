@@ -44,6 +44,7 @@ pub enum Chip {
     Workspace(i32),
     Tray(String),
     Network,
+    Bluetooth,
     Volume,
     Battery,
     Gpu(u32),
@@ -64,6 +65,7 @@ impl Chip {
             Chip::Workspace(n) => Id::new("workspace").index(*n as u32),
             Chip::Tray(address) => Id::new("tray").child(address),
             Chip::Network => Id::new("network"),
+            Chip::Bluetooth => Id::new("bluetooth"),
             Chip::Volume => Id::new("volume"),
             Chip::Battery => Id::new("battery"),
             Chip::Clock => Id::new("clock"),
@@ -82,6 +84,7 @@ impl Chip {
         match (self, kind) {
             (Chip::Apps, Kind::Apps)
             | (Chip::Network, Kind::Network)
+            | (Chip::Bluetooth, Kind::Bluetooth)
             | (Chip::Volume, Kind::Volume)
             | (Chip::Battery, Kind::Battery)
             | (Chip::Clock, Kind::Calendar)
@@ -123,6 +126,7 @@ pub fn pressed(chip: &Chip, button: Button, state: &State) -> Option<Effect> {
             }
         }
         (Chip::Network, Left) => Some(Effect::Open(Kind::Network)),
+        (Chip::Bluetooth, Left) => Some(Effect::Open(Kind::Bluetooth)),
         (Chip::Volume, Left | Right) => Some(Effect::Open(Kind::Volume)),
         (Chip::Volume, Middle) => {
             let sink = state.audio.ready()?.sink()?;
@@ -233,6 +237,9 @@ impl Model {
                 return true;
             }
         }
+        if self.clear_text(&Chip::Bluetooth) {
+            return true;
+        }
         let rank = |chip: &Chip| match chip {
             Chip::Memory => Some(0),
             Chip::Fans => Some(1),
@@ -250,17 +257,28 @@ impl Model {
             self.right.remove(at);
             return true;
         }
-        let network = self
-            .right
-            .iter_mut()
-            .find(|s| s.chip == Chip::Network && !s.text.is_empty());
-        if let Some(network) = network {
-            network.text.clear();
+        if self.clear_text(&Chip::Network) {
             return true;
         }
-        let had_title = !self.title.is_empty();
-        self.title.clear();
-        had_title
+        if !self.title.is_empty() {
+            self.title.clear();
+            return true;
+        }
+        let before = self.right.len();
+        self.right.retain(|s| s.chip != Chip::Bluetooth);
+        self.right.len() < before
+    }
+
+    fn clear_text(&mut self, chip: &Chip) -> bool {
+        let found = self
+            .right
+            .iter_mut()
+            .find(|s| s.chip == *chip && !s.text.is_empty());
+        let Some(seen) = found else {
+            return false;
+        };
+        seen.text.clear();
+        true
     }
 }
 
@@ -333,6 +351,20 @@ fn model(state: &State, output: &str, settings: &BarSettings, clock: String) -> 
         }
         Reading::Failed(_) => right.push(Seen::new(Chip::Network, "network ?")),
         Reading::Waiting => {}
+    }
+    if let Some(radio) = state.bluetooth.ready()
+        && !radio.adapters.is_empty()
+    {
+        let connected = radio.devices.iter().filter(|d| d.connected);
+        let text = match (radio.powered(), connected.clone().count()) {
+            (false, _) => "off".into(),
+            (true, 0) => String::new(),
+            (true, count) => match { connected }.find_map(|d| d.battery) {
+                Some(battery) => format!("{battery}%"),
+                None => count.to_string(),
+            },
+        };
+        right.push(Seen::new(Chip::Bluetooth, text).icon());
     }
     match &state.audio {
         Reading::Ready(audio) => {
@@ -886,6 +918,11 @@ impl Strip {
                         .is_some_and(|i| i.kind == NetKind::Wifi);
                     let icon = if wifi { icons::wifi() } else { icons::wired() };
                     if let Some(icon) = icon {
+                        icon_fit(&mut p, area, icon, ink);
+                    }
+                }
+                Chip::Bluetooth => {
+                    if let Some(icon) = icons::bluetooth() {
                         icon_fit(&mut p, area, icon, ink);
                     }
                 }

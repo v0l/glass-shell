@@ -13,7 +13,10 @@ use bar::quick;
 use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, layer};
-use bar::{CLIENT, desktop, gauge, icons, net, nm, notes, power, still, system, todo, tray, wifi};
+use bar::{
+    CLIENT, bluetooth, bluez, desktop, gauge, icons, net, nm, notes, power, still, system, todo,
+    tray, wifi,
+};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio::{Audio, Backend, Server};
@@ -71,6 +74,8 @@ enum Verb {
     },
     #[command(about = "Print what is read about Wi-Fi and the interfaces, changing nothing")]
     Network,
+    #[command(about = "Print the Bluetooth adapters and devices, changing nothing")]
+    Bluetooth,
     #[command(about = "Print the lines a panel shows")]
     Panel {
         name: PanelName,
@@ -114,6 +119,7 @@ fn run(cli: Cli) -> Result<u8> {
             None => list_pages(&cx),
         },
         Some(Verb::Network) => network_verb(&cx),
+        Some(Verb::Bluetooth) => bluetooth_verb(&cx),
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
         Some(Verb::Toggle { name }) => {
             runtime()?.block_on(remote::toggle(name))?;
@@ -175,6 +181,10 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         wifi: Reading::of(read_wifi()),
         wifi_pick: None,
         wifi_note: None,
+        bluetooth: Reading::of(read_bluetooth()),
+        bt_pick: None,
+        bt_note: None,
+        bt_prompt: None,
         audio: Reading::of(Server::new(CLIENT).read()),
         battery: Reading::of(runtime.block_on(power::read())),
         system: Reading::of(
@@ -206,6 +216,60 @@ fn read_wifi() -> Result<wifi::Radio> {
         Reading::Failed(why) => bail!(why),
         Reading::Waiting => bail!("nothing was read"),
     }
+}
+
+fn read_bluetooth() -> Result<bluetooth::Radio> {
+    let hub = Hub::default();
+    bluetooth::refresh(&bluez::Bluez::new(None)?, &hub);
+    match hub.snapshot().bluetooth {
+        Reading::Ready(radio) => Ok(radio),
+        Reading::Failed(why) => bail!(why),
+        Reading::Waiting => bail!("nothing was read"),
+    }
+}
+
+fn bluetooth_verb(cx: &Session) -> Result<u8> {
+    let read = Reading::of(read_bluetooth());
+    if cx.json {
+        out_json(&read)?;
+    } else {
+        for line in brief("bluetooth", &read, describe_bluetooth) {
+            out(&line)?;
+        }
+    }
+    Ok(u8::from(matches!(read, Reading::Failed(_))))
+}
+
+fn describe_bluetooth(radio: &bluetooth::Radio) -> Vec<String> {
+    let mut lines = vec![format!(
+        "{} adapters, {} devices",
+        radio.adapters.len(),
+        radio.devices.len()
+    )];
+    lines.extend(radio.adapters.iter().map(|a| {
+        format!(
+            "adapter {} {} {:?} {}",
+            a.name,
+            a.address,
+            a.alias,
+            if a.powered { "on" } else { "off" }
+        )
+    }));
+    lines.extend(radio.devices.iter().map(|d| {
+        format!(
+            "device {} {} {:?}{}{}{}{}",
+            d.adapter,
+            d.address,
+            d.label(),
+            if d.paired { " paired" } else { "" },
+            if d.trusted { " trusted" } else { "" },
+            if d.connected { " connected" } else { "" },
+            d.battery
+                .map(|b| format!(" battery {b}%"))
+                .unwrap_or_default(),
+        )
+    }));
+    lines
 }
 
 fn network_verb(cx: &Session) -> Result<u8> {
@@ -392,6 +456,7 @@ fn describe(state: &State) -> Vec<String> {
     }));
     all.extend(describe_network(state));
     all.extend(brief("audio", &state.audio, sound_lines));
+    all.extend(brief("bluetooth", &state.bluetooth, describe_bluetooth));
     all.extend(brief("battery", &state.battery, |b| {
         vec![match b {
             None => "none".into(),
@@ -756,8 +821,10 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     });
     let net_hub = hub.clone();
     std::thread::spawn(move || net::watch(net_hub));
-    let (wifi_hub, asks) = (hub.clone(), hub.listen());
+    let (wifi_hub, asks) = (hub.clone(), hub.wifi.listen());
     std::thread::spawn(move || wifi::watch(wifi_hub, asks));
+    let (bt_hub, asks) = (hub.clone(), hub.bluetooth.listen());
+    std::thread::spawn(move || bluetooth::watch(bt_hub, asks));
     let runner = Runner::start(settings.clone(), runtime.handle().clone(), tray);
     let warm = Warm::default();
     app::or_software(software, |software| {
