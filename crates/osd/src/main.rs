@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
-use glass_shell::audio;
+use glass_shell::audio::{Backend, Server};
 use glass_shell::bar;
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{self, Place, Placed};
@@ -138,7 +138,7 @@ fn changes(run: &Run) -> Result<Receiver<Card>> {
         .spawn(move || {
             let mut tracker = Tracker::default();
             let mut connected = false;
-            audio::watch(CLIENT, |read| {
+            Server::new(CLIENT).watch(&mut |read| {
                 let audio = read.ok();
                 if let Some(a) = &audio
                     && !connected
@@ -319,7 +319,7 @@ fn readings(run: &Run) -> Result<Readings> {
     let backlight = backlight::plan(&run.sysfs, &run.cx.settings.osd.backlight)?;
     log_plan(&backlight);
     let mut cards = Vec::new();
-    let sound_error = match audio::read(CLIENT) {
+    let sound_error = match Server::new(CLIENT).read() {
         Ok(a) => {
             cards.extend(state::volume(&a));
             cards.extend(state::microphone(&a));

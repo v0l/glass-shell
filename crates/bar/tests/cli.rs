@@ -72,9 +72,16 @@ fn network_prints_what_was_read_and_says_when_networkmanager_is_missing() {
 fn pages_are_listed_and_drawn_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let listed = run(dir.path(), &["pages"]);
-    assert_eq!(String::from_utf8_lossy(&listed.stdout), "network\tNetwork\ndemo\tDemo\n");
+    assert_eq!(
+        String::from_utf8_lossy(&listed.stdout),
+        "network\tNetwork\nsound\tSound\ndemo\tDemo\n"
+    );
     let json = run(dir.path(), &["pages", "--json"]);
     assert!(String::from_utf8_lossy(&json.stdout).contains("\"demo\""));
+    let silent = run(dir.path(), &["audio"]);
+    assert!(!silent.status.success(), "{silent:?}");
+    let why = String::from_utf8_lossy(&silent.stderr);
+    assert!(why.contains("PulseAudio"), "{why}");
     let file = dir.path().join("demo.png");
     let drawn = run(dir.path(), &["pages", "demo", file.to_str().unwrap()]);
     assert!(drawn.status.success(), "{drawn:?}");

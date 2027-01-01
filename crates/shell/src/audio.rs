@@ -1,7 +1,10 @@
 use std::ffi::{CStr, CString};
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::Mutex;
+use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -27,12 +30,28 @@ pub struct Stream {
     pub muted: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Profile {
+    pub name: String,
+    pub description: String,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Card {
+    pub name: String,
+    pub description: String,
+    pub profiles: Vec<Profile>,
+    pub active: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Audio {
     pub server: String,
     pub sinks: Vec<Device>,
     pub sources: Vec<Device>,
     pub streams: Vec<Stream>,
+    pub cards: Vec<Card>,
     pub default_sink: String,
     pub default_source: String,
 }
@@ -140,8 +159,11 @@ struct Pulse {
 }
 
 impl Pulse {
-    fn connect(client: &CStr, timeout: Option<Duration>) -> Result<Pulse> {
-        let path = pulseaudio::socket_path_from_env().context("no PulseAudio socket")?;
+    fn connect(server: &Server, timeout: Option<Duration>) -> Result<Pulse> {
+        let path = match &server.socket {
+            Some(path) => path.clone(),
+            None => pulseaudio::socket_path_from_env().context("no PulseAudio socket")?,
+        };
         let sock =
             UnixStream::connect(&path).with_context(|| format!("connect to {}", path.display()))?;
         sock.set_read_timeout(Some(REPLY_TIMEOUT))?;
@@ -159,7 +181,7 @@ impl Pulse {
         }))?;
         pulse.version = pulse.version.min(auth.version);
         let mut props = protocol::Props::new();
-        props.set(protocol::Prop::ApplicationName, client);
+        props.set(protocol::Prop::ApplicationName, server.client);
         let _: protocol::SetClientNameReply = pulse.ask(Command::SetClientName(props))?;
         pulse.sock.get_ref().set_read_timeout(timeout)?;
         Ok(pulse)
@@ -196,6 +218,11 @@ impl Pulse {
         self.ask(Command::GetSinkInputInfoList)
     }
 
+    fn cards(&mut self) -> Result<Vec<Card>> {
+        let cards: Vec<protocol::CardInfo> = self.ask(Command::GetCardInfoList)?;
+        Ok(cards.iter().map(card).collect())
+    }
+
     fn audio(&mut self) -> Result<Audio> {
         let server: protocol::ServerInfo = self.ask(Command::GetServerInfo)?;
         let device = |name: &CStr, description: Option<&CString>, volume, muted| Device {
@@ -205,6 +232,7 @@ impl Pulse {
             muted,
         };
         Ok(Audio {
+            cards: self.cards()?,
             server: server.server_name.as_deref().map(text).unwrap_or_default(),
             default_sink: server
                 .default_sink_name
@@ -233,14 +261,7 @@ impl Pulse {
                 .filter(|s| s.has_volume)
                 .map(|s| Stream {
                     index: s.index,
-                    name: s
-                        .props
-                        .get(protocol::Prop::ApplicationName)
-                        .map(|b| {
-                            String::from_utf8_lossy(b)
-                                .trim_end_matches('\0')
-                                .to_string()
-                        })
+                    name: prop(&s.props, protocol::Prop::ApplicationName)
                         .unwrap_or_else(|| text(&s.name)),
                     percent: percent_of(&s.cvolume),
                     muted: s.muted,
@@ -275,92 +296,263 @@ fn name(value: &str) -> Result<CString> {
     CString::new(value).context("audio device name")
 }
 
-pub fn read(client: &CStr) -> Result<Audio> {
-    Pulse::connect(client, Some(REPLY_TIMEOUT))?.audio()
+fn prop(props: &protocol::Props, key: protocol::Prop) -> Option<String> {
+    props.get(key).map(|b| {
+        String::from_utf8_lossy(b)
+            .trim_end_matches('\0')
+            .to_string()
+    })
 }
 
-pub fn set_volume(client: &CStr, target: &Target, percent: u32) -> Result<()> {
-    let mut pulse = Pulse::connect(client, Some(REPLY_TIMEOUT))?;
-    let (current, _) = pulse.volume_of(target)?;
-    let volume = at_percent(&current, percent);
-    let command = match target {
-        Target::Sink(n) => Command::SetSinkVolume(protocol::SetDeviceVolumeParams {
-            device_index: None,
-            device_name: Some(name(n)?),
-            volume,
-        }),
-        Target::Source(n) => Command::SetSourceVolume(protocol::SetDeviceVolumeParams {
-            device_index: None,
-            device_name: Some(name(n)?),
-            volume,
-        }),
-        Target::Stream(index) => Command::SetSinkInputVolume(protocol::SetStreamVolumeParams {
-            index: *index,
-            volume,
-        }),
-    };
-    pulse.tell(command)
-}
-
-pub fn toggle_mute(client: &CStr, target: &Target) -> Result<()> {
-    let mut pulse = Pulse::connect(client, Some(REPLY_TIMEOUT))?;
-    let (_, muted) = pulse.volume_of(target)?;
-    let mute = !muted;
-    let command = match target {
-        Target::Sink(n) => Command::SetSinkMute(protocol::SetDeviceMuteParams {
-            device_index: None,
-            device_name: Some(name(n)?),
-            mute,
-        }),
-        Target::Source(n) => Command::SetSourceMute(protocol::SetDeviceMuteParams {
-            device_index: None,
-            device_name: Some(name(n)?),
-            mute,
-        }),
-        Target::Stream(index) => Command::SetSinkInputMute(protocol::SetStreamMuteParams {
-            index: *index,
-            mute,
-        }),
-    };
-    pulse.tell(command)
-}
-
-pub fn set_default(client: &CStr, target: &Target) -> Result<()> {
-    let command = match target {
-        Target::Sink(n) => Command::SetDefaultSink(name(n)?),
-        Target::Source(n) => Command::SetDefaultSource(name(n)?),
-        Target::Stream(_) => bail!("a stream cannot be the default device"),
-    };
-    Pulse::connect(client, Some(REPLY_TIMEOUT))?.tell(command)
-}
-
-pub fn follow(client: &CStr, mut seen: impl FnMut(Audio)) -> Result<()> {
-    let mut events = Pulse::connect(client, None)?;
-    let mask = protocol::SubscriptionMask::SINK
-        | protocol::SubscriptionMask::SOURCE
-        | protocol::SubscriptionMask::SINK_INPUT
-        | protocol::SubscriptionMask::SERVER;
-    events.tell(Command::Subscribe(mask))?;
-    let mut requests = Pulse::connect(client, Some(REPLY_TIMEOUT))?;
-    loop {
-        seen(requests.audio()?);
-        protocol::read_command_message(&mut events.sock, events.version)
-            .context("wait for a sound server event")?;
+fn card(info: &protocol::CardInfo) -> Card {
+    Card {
+        name: text(&info.name),
+        description: prop(&info.props, protocol::Prop::DeviceDescription)
+            .unwrap_or_else(|| text(&info.name)),
+        profiles: info
+            .profiles
+            .iter()
+            .map(|p| Profile {
+                name: text(&p.name),
+                description: text(p.description.as_deref().unwrap_or(&p.name)),
+                available: p.available != 0,
+            })
+            .collect(),
+        active: info.active_profile.as_deref().map(text).unwrap_or_default(),
     }
 }
 
-pub fn watch(client: &CStr, mut seen: impl FnMut(Result<Audio, String>)) {
-    let mut last = String::new();
-    loop {
-        if let Err(e) = follow(client, |audio| seen(Ok(audio))) {
-            let why = format!("{e:#}");
-            if why != last {
-                log::warn!("audio: {why}");
-                last = why.clone();
-            }
-            seen(Err(why));
+pub trait Backend: Send + Sync {
+    fn read(&self) -> Result<Audio>;
+    fn set_volume(&self, target: &Target, percent: u32) -> Result<()>;
+    fn toggle_mute(&self, target: &Target) -> Result<()>;
+    fn set_default(&self, target: &Target) -> Result<()>;
+    fn set_profile(&self, card: &str, profile: &str) -> Result<()>;
+    fn watch(&self, seen: &mut dyn FnMut(Result<Audio, String>));
+}
+
+#[derive(Clone, Debug)]
+pub struct Server {
+    client: &'static CStr,
+    socket: Option<PathBuf>,
+}
+
+impl Server {
+    pub fn new(client: &'static CStr) -> Server {
+        Server {
+            client,
+            socket: None,
         }
-        std::thread::sleep(RETRY);
+    }
+
+    pub fn at(client: &'static CStr, socket: PathBuf) -> Server {
+        Server {
+            client,
+            socket: Some(socket),
+        }
+    }
+
+    fn open(&self) -> Result<Pulse> {
+        Pulse::connect(self, Some(REPLY_TIMEOUT))
+    }
+
+    fn follow(&self, seen: &mut dyn FnMut(Result<Audio, String>)) -> Result<()> {
+        let mut events = Pulse::connect(self, None)?;
+        let mask = protocol::SubscriptionMask::SINK
+            | protocol::SubscriptionMask::SOURCE
+            | protocol::SubscriptionMask::SINK_INPUT
+            | protocol::SubscriptionMask::CARD
+            | protocol::SubscriptionMask::SERVER;
+        events.tell(Command::Subscribe(mask))?;
+        let mut requests = self.open()?;
+        loop {
+            seen(Ok(requests.audio()?));
+            protocol::read_command_message(&mut events.sock, events.version)
+                .context("wait for a sound server event")?;
+        }
+    }
+}
+
+impl Backend for Server {
+    fn read(&self) -> Result<Audio> {
+        self.open()?.audio()
+    }
+
+    fn set_volume(&self, target: &Target, percent: u32) -> Result<()> {
+        let mut pulse = self.open()?;
+        let (current, _) = pulse.volume_of(target)?;
+        let volume = at_percent(&current, percent);
+        let command = match target {
+            Target::Sink(n) => Command::SetSinkVolume(protocol::SetDeviceVolumeParams {
+                device_index: None,
+                device_name: Some(name(n)?),
+                volume,
+            }),
+            Target::Source(n) => Command::SetSourceVolume(protocol::SetDeviceVolumeParams {
+                device_index: None,
+                device_name: Some(name(n)?),
+                volume,
+            }),
+            Target::Stream(index) => Command::SetSinkInputVolume(protocol::SetStreamVolumeParams {
+                index: *index,
+                volume,
+            }),
+        };
+        pulse.tell(command)
+    }
+
+    fn toggle_mute(&self, target: &Target) -> Result<()> {
+        let mut pulse = self.open()?;
+        let (_, muted) = pulse.volume_of(target)?;
+        let mute = !muted;
+        let command = match target {
+            Target::Sink(n) => Command::SetSinkMute(protocol::SetDeviceMuteParams {
+                device_index: None,
+                device_name: Some(name(n)?),
+                mute,
+            }),
+            Target::Source(n) => Command::SetSourceMute(protocol::SetDeviceMuteParams {
+                device_index: None,
+                device_name: Some(name(n)?),
+                mute,
+            }),
+            Target::Stream(index) => Command::SetSinkInputMute(protocol::SetStreamMuteParams {
+                index: *index,
+                mute,
+            }),
+        };
+        pulse.tell(command)
+    }
+
+    fn set_default(&self, target: &Target) -> Result<()> {
+        let command = match target {
+            Target::Sink(n) => Command::SetDefaultSink(name(n)?),
+            Target::Source(n) => Command::SetDefaultSource(name(n)?),
+            Target::Stream(_) => bail!("a stream cannot be the default device"),
+        };
+        self.open()?.tell(command)
+    }
+
+    fn set_profile(&self, card: &str, profile: &str) -> Result<()> {
+        let command = Command::SetCardProfile(protocol::SetCardProfileParams {
+            card_index: None,
+            card_name: Some(name(card)?),
+            profile_name: name(profile)?,
+        });
+        self.open()?.tell(command)
+    }
+
+    fn watch(&self, seen: &mut dyn FnMut(Result<Audio, String>)) {
+        let mut last = String::new();
+        loop {
+            if let Err(e) = self.follow(seen) {
+                let why = format!("{e:#}");
+                if why != last {
+                    log::warn!("audio: {why}");
+                    last = why.clone();
+                }
+                seen(Err(why));
+            }
+            std::thread::sleep(RETRY);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Fake {
+    state: Mutex<(Audio, Vec<Sender<Audio>>)>,
+}
+
+impl Fake {
+    pub fn new(audio: Audio) -> Fake {
+        Fake {
+            state: Mutex::new((audio, Vec::new())),
+        }
+    }
+
+    fn change(&self, apply: impl FnOnce(&mut Audio) -> Result<()>) -> Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let (audio, watchers) = &mut *state;
+        apply(audio)?;
+        watchers.retain(|w| w.send(audio.clone()).is_ok());
+        Ok(())
+    }
+}
+
+fn level_mut<'a>(audio: &'a mut Audio, target: &Target) -> Result<(&'a mut u32, &'a mut bool)> {
+    let found = match target {
+        Target::Sink(n) => audio
+            .sinks
+            .iter_mut()
+            .find(|d| d.name == *n)
+            .map(|d| (&mut d.percent, &mut d.muted)),
+        Target::Source(n) => audio
+            .sources
+            .iter_mut()
+            .find(|d| d.name == *n)
+            .map(|d| (&mut d.percent, &mut d.muted)),
+        Target::Stream(index) => audio
+            .streams
+            .iter_mut()
+            .find(|s| s.index == *index)
+            .map(|s| (&mut s.percent, &mut s.muted)),
+    };
+    found.ok_or_else(|| anyhow!("no audio target {target:?}"))
+}
+
+impl Backend for Fake {
+    fn read(&self) -> Result<Audio> {
+        Ok(self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+            .clone())
+    }
+
+    fn set_volume(&self, target: &Target, percent: u32) -> Result<()> {
+        self.change(|a| level_mut(a, target).map(|(level, _)| *level = percent))
+    }
+
+    fn toggle_mute(&self, target: &Target) -> Result<()> {
+        self.change(|a| level_mut(a, target).map(|(_, muted)| *muted = !*muted))
+    }
+
+    fn set_default(&self, target: &Target) -> Result<()> {
+        self.change(|a| {
+            level_mut(a, target)?;
+            match target {
+                Target::Sink(n) => a.default_sink = n.clone(),
+                Target::Source(n) => a.default_source = n.clone(),
+                Target::Stream(_) => bail!("a stream cannot be the default device"),
+            }
+            Ok(())
+        })
+    }
+
+    fn set_profile(&self, card: &str, profile: &str) -> Result<()> {
+        self.change(|a| {
+            let found = a
+                .cards
+                .iter_mut()
+                .find(|c| c.name == card && c.profiles.iter().any(|p| p.name == profile))
+                .ok_or_else(|| anyhow!("no profile {profile:?} on card {card:?}"))?;
+            found.active = profile.into();
+            Ok(())
+        })
+    }
+
+    fn watch(&self, seen: &mut dyn FnMut(Result<Audio, String>)) {
+        let (send, receive) = channel();
+        let now = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.1.push(send);
+            state.0.clone()
+        };
+        seen(Ok(now));
+        for audio in receive {
+            seen(Ok(audio));
+        }
     }
 }
 
@@ -390,6 +582,148 @@ mod tests {
         assert_eq!(cookie(Some(Vec::new())), [0; COOKIE_BYTES]);
         assert_eq!(cookie(Some(vec![7; 300])), [7; COOKIE_BYTES]);
         assert_eq!(cookie(Some(vec![9; COOKIE_BYTES])), [9; COOKIE_BYTES]);
+    }
+
+    #[test]
+    fn watchers_of_a_backend_hear_every_change() {
+        let fake = std::sync::Arc::new(Fake::new(Audio {
+            sinks: vec![Device {
+                name: "a".into(),
+                description: "A".into(),
+                percent: 10,
+                muted: false,
+            }],
+            ..Audio::default()
+        }));
+        let (send, heard) = channel();
+        let watched = fake.clone();
+        std::thread::spawn(move || {
+            watched.watch(&mut |audio| {
+                let _ = send.send(audio);
+            });
+        });
+        let next = || {
+            heard
+                .recv_timeout(Duration::from_secs(5))
+                .expect("a reading")
+                .expect("no failure")
+        };
+        assert_eq!(next().sinks[0].percent, 10);
+        fake.set_volume(&Target::Sink("a".into()), 30).unwrap();
+        assert_eq!(next().sinks[0].percent, 30);
+        assert!(fake.toggle_mute(&Target::Stream(9)).is_err());
+        assert!(fake.set_profile("none", "off").is_err());
+    }
+
+    fn answer(sock: std::os::unix::net::UnixListener, asked: Sender<Command>) {
+        let version = protocol::MAX_VERSION;
+        for stream in sock.incoming() {
+            let mut stream = BufReader::new(stream.unwrap());
+            while let Ok((seq, command)) = protocol::read_command_message(&mut stream, version) {
+                let out = stream.get_mut();
+                match &command {
+                    Command::Auth(_) => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &protocol::AuthReply {
+                            version,
+                            use_memfd: false,
+                            use_shm: false,
+                        },
+                        version,
+                    ),
+                    Command::SetClientName(_) => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &protocol::SetClientNameReply { client_id: 1 },
+                        version,
+                    ),
+                    Command::GetServerInfo => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &protocol::ServerInfo::default(),
+                        version,
+                    ),
+                    Command::GetCardInfoList => {
+                        protocol::write_reply_message(out, seq, &vec![headphones()], version)
+                    }
+                    Command::GetSinkInfoList => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &Vec::<protocol::SinkInfo>::new(),
+                        version,
+                    ),
+                    Command::GetSourceInfoList => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &Vec::<protocol::SourceInfo>::new(),
+                        version,
+                    ),
+                    Command::GetSinkInputInfoList => protocol::write_reply_message(
+                        out,
+                        seq,
+                        &Vec::<protocol::SinkInputInfo>::new(),
+                        version,
+                    ),
+                    _ => {
+                        asked.send(command.clone()).unwrap();
+                        protocol::write_ack_message(out, seq)
+                    }
+                }
+                .unwrap();
+            }
+        }
+    }
+
+    fn headphones() -> protocol::CardInfo {
+        let mut props = protocol::Props::new();
+        props.set(protocol::Prop::DeviceDescription, c"Headphones");
+        let profile = |name: &CStr, available| protocol::CardProfileInfo {
+            name: name.into(),
+            description: None,
+            priority: 0,
+            available,
+            num_sinks: 1,
+            num_sources: 0,
+        };
+        protocol::CardInfo {
+            index: 0,
+            name: c"bluez_card.1".into(),
+            props,
+            owner_module_index: None,
+            driver: None,
+            ports: Vec::new(),
+            profiles: vec![profile(c"a2dp-sink", 1), profile(c"headset-head-unit", 0)],
+            active_profile: Some(c"a2dp-sink".into()),
+        }
+    }
+
+    #[test]
+    fn cards_are_read_and_switched_over_the_protocol() {
+        let dir = std::env::temp_dir().join(format!("glass-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("native");
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let (send, asked) = channel();
+        std::thread::spawn(move || answer(listener, send));
+        let server = Server::at(c"test", path);
+        let card = server.read().unwrap().cards.remove(0);
+        assert_eq!(card.description, "Headphones");
+        assert_eq!(card.active, "a2dp-sink");
+        let seen: Vec<_> = card
+            .profiles
+            .iter()
+            .map(|p| (p.name.as_str(), p.available))
+            .collect();
+        assert_eq!(seen, [("a2dp-sink", true), ("headset-head-unit", false)]);
+        server.set_profile(&card.name, "headset-head-unit").unwrap();
+        let told = asked.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            matches!(&told, Command::SetCardProfile(p) if p.profile_name.as_c_str() == c"headset-head-unit"),
+            "{told:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::sync::mpsc::{Sender, channel};
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use glass_shell::audio::{self, Target};
+use glass_shell::audio::{Backend, Server, Target};
 use glass_shell::config::BarSettings;
 use serde::Serialize;
 use system_tray::client::Client;
@@ -58,6 +58,8 @@ pub enum Command {
     Mute { target: Target },
     #[command(about = "Make a sink or source the default")]
     Default { target: Target },
+    #[command(about = "Switch a sound card to a profile")]
+    Profile { card: String, profile: String },
     #[command(about = "Left click a tray item")]
     TrayActivate { address: String },
     #[command(about = "Middle click a tray item")]
@@ -122,11 +124,10 @@ pub fn run(command: &Command, settings: &BarSettings, runtime: &Handle, tray: &T
     match command {
         Command::Workspace { id } => desktop::switch(*id),
         Command::WorkspaceStep { by } => desktop::step(*by),
-        Command::Volume { target, percent } => {
-            audio::set_volume(CLIENT, target, (*percent).min(settings.volume_max))
-        }
-        Command::Mute { target } => audio::toggle_mute(CLIENT, target),
-        Command::Default { target } => audio::set_default(CLIENT, target),
+        Command::Volume { .. }
+        | Command::Mute { .. }
+        | Command::Default { .. }
+        | Command::Profile { .. } => sound(&Server::new(CLIENT), command, settings),
         Command::TrayActivate { address } => runtime.block_on(tray::activate(address)),
         Command::TraySecondary { address } => runtime.block_on(tray::secondary(address)),
         Command::TrayScroll { address, delta } => runtime.block_on(tray::scroll(address, *delta)),
@@ -167,6 +168,18 @@ pub fn run(command: &Command, settings: &BarSettings, runtime: &Handle, tray: &T
             )
         }
         Command::SystemMonitor => start_program(&settings.system_monitor).map(|_| ()),
+    }
+}
+
+pub fn sound(backend: &dyn Backend, command: &Command, settings: &BarSettings) -> Result<()> {
+    match command {
+        Command::Volume { target, percent } => {
+            backend.set_volume(target, (*percent).min(settings.volume_max))
+        }
+        Command::Mute { target } => backend.toggle_mute(target),
+        Command::Default { target } => backend.set_default(target),
+        Command::Profile { card, profile } => backend.set_profile(card, profile),
+        other => anyhow::bail!("{} is not a sound command", other.summary()),
     }
 }
 

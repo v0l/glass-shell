@@ -23,7 +23,7 @@ use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
 use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use clap::ValueEnum;
-use glass_shell::audio::{Audio, Device, Target};
+use glass_shell::audio::{Audio, Backend, Card, Device, Fake, Profile, Stream, Target};
 use glass_shell::clock::clock_wait_ms;
 use glass_shell::config::{BarSettings, BarStat, QuickPosition};
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
@@ -33,6 +33,7 @@ use glasswork::check::{FindingKind, Screen, audit};
 use glasswork::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
 use glasswork::layer_run::{Flow as Run, WindowApp};
 use glasswork::render::{Item, TextEngine, TextMeasurer};
+use glasswork::widgets::{Measurer, Metrics, Role};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
 
@@ -400,6 +401,55 @@ fn the_scrim_fades_downward_past_the_bar_without_taking_room_or_clicks() {
             "{:?}",
             scrim.grad
         );
+    }
+}
+
+#[test]
+fn two_gpus_at_1280_drop_whole_readings_in_order_and_cut_nothing_off() {
+    let mut system = stats();
+    system.gpus.push(system.gpus[0].clone());
+    let dropped_first = [
+        Chip::Memory,
+        Chip::Fans,
+        Chip::Cpu,
+        Chip::Gpu(0),
+        Chip::Gpu(1),
+    ];
+    for (items, scale) in [(1, 1.0), (2, 1.25), (6, 1.0)] {
+        let mut crowded = state();
+        crowded.system = Reading::Ready(system.clone());
+        crowded.tray = Reading::Ready(
+            (0..items)
+                .map(|i| tray_item(&format!(":1.{i}"), false))
+                .collect(),
+        );
+        let mut b = bar_with(BarSettings::default(), crowded, 1280, scale, "A");
+        let kept: Vec<bool> = dropped_first
+            .iter()
+            .map(|c| b.strip.chips().contains(c))
+            .collect();
+        assert!(kept.is_sorted(), "{items}: {kept:?}");
+        assert!(!kept[0] && kept[4], "{items}: {kept:?}");
+        assert!(kept[3] || items > 2, "{items}: {kept:?}");
+        let mut end = 0.0;
+        for chip in b.strip.chips() {
+            let r = b.strip.rect(chip);
+            assert!(r.w > 0.0 && r.x >= end, "{items} {chip:?}: {r:?}");
+            end = r.right();
+        }
+        assert!(end <= 1280.0, "{items}: {end}");
+        let (w, h) = b.px;
+        let painter = b.strip.paint(w, h);
+        let screen = Screen::new(&painter, b.strip.ui().scale)
+            .base(b.strip.ui().look.theme.ink)
+            .controls(b.strip.ui().controls());
+        let report = audit(&mut b.meas, &painter, &screen).allow(
+            FindingKind::Truncated,
+            TITLE,
+            "the title gives way first",
+        );
+        let left = report.remaining();
+        assert!(left.is_empty(), "{items}: {left:?}");
     }
 }
 
@@ -822,6 +872,100 @@ fn the_volume_panel_mutes_and_slides_the_default_sink() {
     }
 }
 
+fn follow(p: &mut Panel, fake: &Fake) {
+    for command in p.ran() {
+        bar::command::sound(fake, &command, &BarSettings::default()).unwrap();
+    }
+    let audio = fake.read().unwrap();
+    p.hub.update(|s| s.audio = Reading::Ready(audio));
+    p.settle();
+}
+
+#[test]
+fn the_sound_page_picks_devices_and_profiles_and_sets_app_volumes() {
+    let device = |name: &str| Device {
+        name: name.into(),
+        description: name.into(),
+        percent: 50,
+        muted: false,
+    };
+    let profile = |name: &str, available| Profile {
+        name: name.into(),
+        description: name.into(),
+        available,
+    };
+    let audio = Audio {
+        sinks: vec![device("speaker"), device("headset")],
+        default_sink: "speaker".into(),
+        streams: vec![Stream {
+            index: 7,
+            name: "mpv".into(),
+            percent: 100,
+            muted: false,
+        }],
+        cards: vec![Card {
+            name: "bt".into(),
+            description: "Headphones".into(),
+            profiles: vec![
+                profile("a2dp", true),
+                profile("headset-head-unit", true),
+                profile("gone", false),
+            ],
+            active: "a2dp".into(),
+        }],
+        ..Audio::default()
+    };
+    for scale in [1.0, 1.25] {
+        let fake = Fake::new(audio.clone());
+        let mut p = panel(Kind::Quick, scale);
+        p.popup = p.popup.page(1);
+        follow(&mut p, &fake);
+        let entry =
+            |p: &mut Panel, name: &str| p.line(|l| matches!(l, Line::Entry(e) if e.label == name));
+        assert!(
+            !p.popup
+                .shown()
+                .iter()
+                .any(|l| matches!(l, Line::Entry(e) if e.label == "gone"))
+        );
+        let headset = entry(&mut p, "headset");
+        p.click(line_id(headset));
+        follow(&mut p, &fake);
+        assert_eq!(fake.read().unwrap().default_sink, "headset");
+        let unit = entry(&mut p, "headset-head-unit");
+        p.click(line_id(unit));
+        follow(&mut p, &fake);
+        assert_eq!(fake.read().unwrap().cards[0].active, "headset-head-unit");
+        assert!(matches!(&p.popup.shown()[unit], Line::Entry(e) if e.marked));
+        let app = p.line(|l| matches!(l, Line::Level { label, .. } if label == "mpv"));
+        p.click(mute_id(app));
+        follow(&mut p, &fake);
+        assert!(fake.read().unwrap().streams[0].muted);
+        let track = p.popup.rect(line_id(app));
+        p.click_at(track.x + track.w * 0.2, track.y + track.h / 2.0);
+        follow(&mut p, &fake);
+        let level = fake.read().unwrap().streams[0].percent;
+        assert!(level < 60, "{level}");
+    }
+}
+
+#[test]
+fn the_loudest_volume_fits_its_column() {
+    let look = glass_shell::theme::pointer_look("").unwrap();
+    let text = format!("{}%", BarSettings::default().volume_max);
+    let m = Metrics::of(&look.theme);
+    let (size, weight) = m.text(Role::Body);
+    let (width, _) = Measurer::measure(
+        &mut TextEngine::new(false),
+        &text,
+        size,
+        weight,
+        f32::INFINITY,
+    );
+    let column = glass_shell::theme::size::VALUE_DP;
+    assert!(width <= column, "{text} is {width} wide, column {column}");
+}
+
 #[test]
 fn the_network_page_joins_disconnects_and_forgets() {
     use bar::quick::{Input, Password};
@@ -883,7 +1027,7 @@ fn the_network_page_joins_disconnects_and_forgets() {
 fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
     for scale in [1.0, 1.25] {
         let mut p = panel(Kind::Quick, scale);
-        p.popup = p.popup.page(1);
+        p.popup = p.popup.page(2);
         p.settle();
         let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
         p.click(line_id(toggle));

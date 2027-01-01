@@ -133,6 +133,7 @@ bar still bar.png        # draw the bar with the current readings off screen; --
 bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
 bar toggle quick         # quick settings, for a keybind
+bar audio                # sound devices, app streams and card profiles; --follow keeps printing
 bar pages                # the quick settings pages; `bar pages network net.png` draws one
 bar network              # Wi-Fi networks, interfaces and addresses as read, changing nothing
 bar do mute sink:NAME    # what a click does; bar do --help lists them

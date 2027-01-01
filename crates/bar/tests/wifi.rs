@@ -99,9 +99,8 @@ fn join(ssid: &str, password: &str) -> Ask {
 fn the_connected_network_comes_first_and_hidden_ones_are_left_out() {
     let (backend, hub) = (fake(), Hub::new(State::default()));
     wifi::refresh(&backend, &hub);
-    let names = |hub: &Hub| -> Vec<String> {
-        radio(hub).networks.into_iter().map(|s| s.ssid).collect()
-    };
+    let names =
+        |hub: &Hub| -> Vec<String> { radio(hub).networks.into_iter().map(|s| s.ssid).collect() };
     assert_eq!(names(&hub), ["strong", "weak"]);
     wifi::apply(&backend, &join("weak", "right"), &hub).unwrap();
     assert_eq!(names(&hub), ["weak", "strong"]);

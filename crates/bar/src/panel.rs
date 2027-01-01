@@ -1,4 +1,4 @@
-use glass_shell::audio::{Audio, Target};
+use glass_shell::audio::{Audio, Card, Target};
 use glass_shell::config::BarSettings;
 use jiff::ToSpan;
 use jiff::civil::Date;
@@ -200,6 +200,35 @@ fn calendar(today: Date, shift: i32) -> Vec<Line> {
     lines
 }
 
+pub(crate) fn sound(state: &State, settings: &BarSettings) -> Vec<Line> {
+    match &state.audio {
+        Reading::Ready(audio) => volume(audio, settings),
+        Reading::Waiting => vec![Line::Note("Reading the sound server".into())],
+        Reading::Failed(why) => vec![Line::Note(why.clone())],
+    }
+}
+
+fn profiles(card: &Card) -> Vec<Line> {
+    let choices: Vec<_> = card
+        .profiles
+        .iter()
+        .filter(|p| p.available || p.name == card.active)
+        .collect();
+    if choices.len() < 2 {
+        return Vec::new();
+    }
+    let mut lines = vec![Line::Heading(format!("{} profile", card.description))];
+    lines.extend(choices.iter().map(|p| {
+        let pick = Command::Profile {
+            card: card.name.clone(),
+            profile: p.name.clone(),
+        };
+        Line::Entry(Entry::new(&p.description, Act::Run(pick)).marked(p.name == card.active))
+    }));
+    lines.push(Line::Rule);
+    lines
+}
+
 fn volume(audio: &Audio, settings: &BarSettings) -> Vec<Line> {
     let mut lines = Vec::new();
     let max = settings.volume_max;
@@ -249,6 +278,7 @@ fn volume(audio: &Audio, settings: &BarSettings) -> Vec<Line> {
         }
         lines.push(Line::Rule);
     }
+    lines.extend(audio.cards.iter().flat_map(profiles));
     if let Some(sink) = audio.sink() {
         let target = Target::Sink(sink.name.clone());
         let text = if sink.muted {
@@ -600,7 +630,7 @@ pub fn lines(
         }
         Kind::Battery => battery(state),
         Kind::Menu(address) => menu(state, address),
-        Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state),
+        Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state, settings),
     }
 }
 
