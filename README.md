@@ -133,7 +133,8 @@ bar still bar.png        # draw the bar with the current readings off screen; --
 bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
 bar toggle quick         # quick settings, for a keybind
-bar pages                # the quick settings pages; `bar pages demo demo.png` draws one
+bar audio                # sound devices, app streams and card profiles; --follow keeps printing
+bar pages                # the quick settings pages; `bar pages sound sound.png` draws one
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 

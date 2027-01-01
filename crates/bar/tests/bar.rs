@@ -23,7 +23,7 @@ use bar::system::{Fans, Gpu, Stats};
 use bar::todo::Item as Task;
 use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use clap::ValueEnum;
-use glass_shell::audio::{Audio, Device, Target};
+use glass_shell::audio::{Audio, Backend, Card, Device, Fake, Profile, Stream, Target};
 use glass_shell::clock::clock_wait_ms;
 use glass_shell::config::{BarSettings, BarStat, QuickPosition};
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
@@ -33,6 +33,7 @@ use glasswork::check::{FindingKind, Screen, audit};
 use glasswork::core::input::{Button, Event, KeyName, LINE_PX, Mods, Point};
 use glasswork::layer_run::{Flow as Run, WindowApp};
 use glasswork::render::{Item, TextEngine, TextMeasurer};
+use glasswork::widgets::{Measurer, Metrics, Role};
 use jiff::Zoned;
 use notifications::center::{Entry as Past, Note, Urgency};
 
@@ -868,10 +869,105 @@ fn the_volume_panel_mutes_and_slides_the_default_sink() {
     }
 }
 
+fn follow(p: &mut Panel, fake: &Fake) {
+    for command in p.ran() {
+        bar::command::sound(fake, &command, &BarSettings::default()).unwrap();
+    }
+    let audio = fake.read().unwrap();
+    p.hub.update(|s| s.audio = Reading::Ready(audio));
+    p.settle();
+}
+
+#[test]
+fn the_sound_page_picks_devices_and_profiles_and_sets_app_volumes() {
+    let device = |name: &str| Device {
+        name: name.into(),
+        description: name.into(),
+        percent: 50,
+        muted: false,
+    };
+    let profile = |name: &str, available| Profile {
+        name: name.into(),
+        description: name.into(),
+        available,
+    };
+    let audio = Audio {
+        sinks: vec![device("speaker"), device("headset")],
+        default_sink: "speaker".into(),
+        streams: vec![Stream {
+            index: 7,
+            name: "mpv".into(),
+            percent: 100,
+            muted: false,
+        }],
+        cards: vec![Card {
+            name: "bt".into(),
+            description: "Headphones".into(),
+            profiles: vec![
+                profile("a2dp", true),
+                profile("headset-head-unit", true),
+                profile("gone", false),
+            ],
+            active: "a2dp".into(),
+        }],
+        ..Audio::default()
+    };
+    for scale in [1.0, 1.25] {
+        let fake = Fake::new(audio.clone());
+        let mut p = panel(Kind::Quick, scale);
+        follow(&mut p, &fake);
+        let entry =
+            |p: &mut Panel, name: &str| p.line(|l| matches!(l, Line::Entry(e) if e.label == name));
+        assert!(
+            !p.popup
+                .shown()
+                .iter()
+                .any(|l| matches!(l, Line::Entry(e) if e.label == "gone"))
+        );
+        let headset = entry(&mut p, "headset");
+        p.click(line_id(headset));
+        follow(&mut p, &fake);
+        assert_eq!(fake.read().unwrap().default_sink, "headset");
+        let unit = entry(&mut p, "headset-head-unit");
+        p.click(line_id(unit));
+        follow(&mut p, &fake);
+        assert_eq!(fake.read().unwrap().cards[0].active, "headset-head-unit");
+        assert!(matches!(&p.popup.shown()[unit], Line::Entry(e) if e.marked));
+        let app = p.line(|l| matches!(l, Line::Level { label, .. } if label == "mpv"));
+        p.click(mute_id(app));
+        follow(&mut p, &fake);
+        assert!(fake.read().unwrap().streams[0].muted);
+        let track = p.popup.rect(line_id(app));
+        p.click_at(track.x + track.w * 0.2, track.y + track.h / 2.0);
+        follow(&mut p, &fake);
+        let level = fake.read().unwrap().streams[0].percent;
+        assert!(level < 60, "{level}");
+    }
+}
+
+#[test]
+fn the_loudest_volume_fits_its_column() {
+    let look = glass_shell::theme::pointer_look("").unwrap();
+    let text = format!("{}%", BarSettings::default().volume_max);
+    let m = Metrics::of(&look.theme);
+    let (size, weight) = m.text(Role::Body);
+    let (width, _) = Measurer::measure(
+        &mut TextEngine::new(false),
+        &text,
+        size,
+        weight,
+        f32::INFINITY,
+    );
+    let column = glass_shell::theme::size::VALUE_DP;
+    assert!(width <= column, "{text} is {width} wide, column {column}");
+}
+
 #[test]
 fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
     for scale in [1.0, 1.25] {
         let mut p = panel(Kind::Quick, scale);
+        p.popup = p.popup.page(1);
+        p.settle();
         let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
         p.click(line_id(toggle));
         assert!(p.hub.snapshot().demo.off);
