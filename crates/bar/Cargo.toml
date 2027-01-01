@@ -31,6 +31,11 @@ xdg = "3"
 notifications = { version = "0.1.0", path = "../notifications" }
 bluer = { version = "0.17.4", features = ["bluetoothd"] }
 
+ppd = "0.1"
+mpris = "2.1"
+ddc = "0.2"
+ddc-i2c = { version = "0.2", features = ["with-linux"] }
+
 [dev-dependencies]
 glasswork = { workspace = true, features = ["check"] }
 ksni = "0.3"

@@ -175,6 +175,8 @@ warn_temp_margin = 10        # degrees below the limit the device reports
 warn_temp = 85               # degrees, for a device that reports no limit
 ```
 
+The quick settings Power page has screen brightness, power profile, battery, and lock, suspend, log out, reboot and shut down, each asked again first. The Media page controls MPRIS players. Only what the machine has is shown, and `bar devices` prints what was found without changing anything. External monitors are set over DDC/CI, which needs the `i2c-dev` module and read and write access to `/dev/i2c-*`. Power profiles need power-profiles-daemon. Libraries: `ddc-i2c`, `ppd` and `mpris`.
+
 ## Settings
 
 `~/.config/glass-shell/config.toml` (or `--config`, or `GLASS_SHELL_CONFIG`) is read once, into an empty store shared by the apps. After that use `launcher config list` (or `osd config list`), `get`, `set`, `unset`, `import` and `export`. An unknown key is an error that names it.

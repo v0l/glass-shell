@@ -123,7 +123,7 @@ fn id(address: &str) -> Id {
 }
 
 fn lines(hub: &Hub) -> Vec<Line> {
-    BluetoothPage.lines(&hub.snapshot(), &BarSettings::default())
+    BluetoothPage.lines(&hub.snapshot(), &BarSettings::default(), Default::default())
 }
 
 fn entries(hub: &Hub) -> Vec<(String, String, Act)> {

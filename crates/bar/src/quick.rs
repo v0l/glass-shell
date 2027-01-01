@@ -4,8 +4,9 @@ use glass_shell::pam::Secret;
 use crate::bluetooth::{self, Device, Reply, Wanted};
 
 use crate::command::{Command, Runner};
+use crate::devices::{self, Media, Player, Via};
 use crate::net::Kind;
-use crate::panel::{Act, Entry, Line, interface};
+use crate::panel::{Act, Entry, Line, View, battery, interface, power};
 use crate::state::{Hub, Reading, State};
 use crate::wifi::{Ask, Radio, Spot};
 
@@ -26,16 +27,24 @@ pub enum Input {
     Submitted(String, Password),
     Wifi(Ask),
     Bluetooth(bluetooth::Ask),
+    Device(devices::Ask),
 }
 
 pub trait Page: Sync {
     fn name(&self) -> &'static str;
     fn title(&self) -> &'static str;
-    fn lines(&self, state: &State, settings: &BarSettings) -> Vec<Line>;
+    fn lines(&self, state: &State, settings: &BarSettings, view: View) -> Vec<Line>;
     fn input(&self, input: Input, hub: &Hub, runner: &Runner);
 }
 
-pub const PAGES: &[&dyn Page] = &[&NetworkPage, &BluetoothPage, &Sound, &Demo];
+pub const PAGES: &[&dyn Page] = &[
+    &NetworkPage,
+    &BluetoothPage,
+    &Sound,
+    &PowerPage,
+    &MediaPage,
+    &Demo,
+];
 
 fn act(label: &str, ask: bluetooth::Ask) -> Line {
     Line::Entry(Entry::new(label, Act::Input(Input::Bluetooth(ask))))
@@ -109,7 +118,7 @@ impl Page for BluetoothPage {
         "Bluetooth"
     }
 
-    fn lines(&self, state: &State, _: &BarSettings) -> Vec<Line> {
+    fn lines(&self, state: &State, _: &BarSettings, _: View) -> Vec<Line> {
         let radio = match &state.bluetooth {
             Reading::Waiting => return vec![Line::Note("Reading Bluetooth".into())],
             Reading::Failed(why) => return vec![Line::Note(why.clone())],
@@ -171,7 +180,7 @@ impl Page for BluetoothPage {
                 hub.bluetooth.send(reply);
             }
             Input::Bluetooth(ask) => hub.bluetooth.send(ask),
-            Input::Wifi(_) | Input::Slid(..) => {}
+            Input::Wifi(_) | Input::Slid(..) | Input::Device(_) => {}
         }
     }
 }
@@ -277,7 +286,7 @@ impl Page for NetworkPage {
         "Network"
     }
 
-    fn lines(&self, state: &State, _: &BarSettings) -> Vec<Line> {
+    fn lines(&self, state: &State, _: &BarSettings, _: View) -> Vec<Line> {
         let mut out = wifi_lines(state);
         out.push(Line::Heading("Wired".into()));
         let Some(net) = state.network.ready() else {
@@ -311,7 +320,7 @@ impl Page for NetworkPage {
                 hub.wifi.send(Ask::Connect(ssid, Some(password)));
             }
             Input::Wifi(ask) => hub.wifi.send(ask),
-            Input::Slid(..) | Input::Bluetooth(_) => {}
+            Input::Slid(..) | Input::Bluetooth(_) | Input::Device(_) => {}
         }
     }
 }
@@ -327,15 +336,171 @@ impl Page for Sound {
         "Sound"
     }
 
-    fn lines(&self, state: &State, settings: &BarSettings) -> Vec<Line> {
+    fn lines(&self, state: &State, settings: &BarSettings, _: View) -> Vec<Line> {
         crate::panel::sound(state, settings)
     }
 
     fn input(&self, _: Input, _: &Hub, _: &Runner) {}
 }
 
-pub fn lines(pages: &[&dyn Page], at: usize, state: &State, settings: &BarSettings) -> Vec<Line> {
-    let at = at.min(pages.len().saturating_sub(1));
+fn screen_lines(state: &State) -> Vec<Line> {
+    let screens = match &state.devices.screens {
+        Reading::Waiting => return vec![Line::Note("Looking for screens".into())],
+        Reading::Failed(why) => return vec![Line::Note(why.clone())],
+        Reading::Ready(screens) => screens,
+    };
+    let mut out: Vec<Line> = screens
+        .found
+        .iter()
+        .map(|s| Line::Slider {
+            key: s.id.clone(),
+            label: match s.via {
+                Via::Backlight => s.name.clone(),
+                Via::Ddc => format!("Monitor {}", s.name),
+            },
+            value: s.percent,
+            max: 100,
+        })
+        .collect();
+    if out.is_empty() {
+        out.push(Line::Note("No screen brightness to set".into()));
+    }
+    out
+}
+
+fn profile_lines(state: &State) -> Vec<Line> {
+    match &state.devices.profiles {
+        Reading::Ready(Some(profiles)) => {
+            let pick = |name: &String| {
+                let ask = devices::Ask::Profile(name.clone());
+                (profile_label(name), Act::Input(Input::Device(ask)))
+            };
+            vec![
+                Line::Heading("Power profile".into()),
+                Line::Segments {
+                    options: profiles.offered.iter().map(pick).collect(),
+                    selected: profiles.offered.iter().position(|p| *p == profiles.active),
+                },
+            ]
+        }
+        Reading::Failed(why) => vec![Line::Note(why.clone())],
+        Reading::Ready(None) | Reading::Waiting => Vec::new(),
+    }
+}
+
+fn profile_label(name: &str) -> String {
+    match name {
+        "power-saver" => "Saver".into(),
+        "balanced" => "Balanced".into(),
+        "performance" => "Performance".into(),
+        other => other.into(),
+    }
+}
+
+pub struct PowerPage;
+
+impl Page for PowerPage {
+    fn name(&self) -> &'static str {
+        "power"
+    }
+
+    fn title(&self) -> &'static str {
+        "Power"
+    }
+
+    fn lines(&self, state: &State, _: &BarSettings, view: View) -> Vec<Line> {
+        let mut out = screen_lines(state);
+        out.extend(profile_lines(state));
+        if matches!(state.battery, Reading::Ready(Some(_))) {
+            out.extend(battery(state));
+        }
+        out.push(Line::Rule);
+        out.extend(power(state, view.asked));
+        out
+    }
+
+    fn input(&self, input: Input, hub: &Hub, _: &Runner) {
+        match input {
+            Input::Slid(id, percent) => {
+                hub.update(|s| {
+                    if let Reading::Ready(screens) = &mut s.devices.screens {
+                        screens
+                            .found
+                            .iter_mut()
+                            .filter(|screen| screen.id == id)
+                            .for_each(|screen| screen.percent = percent);
+                    }
+                });
+                hub.devices.send(devices::Ask::Brightness(id, percent));
+            }
+            Input::Device(ask) => hub.devices.send(ask),
+            _ => {}
+        }
+    }
+}
+
+fn player_lines(player: &Player) -> Vec<Line> {
+    let mut out = vec![Line::Heading(player.name.clone())];
+    let track: Vec<&str> = [&player.title, &player.artist]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .map(String::as_str)
+        .collect();
+    out.extend(track.into_iter().map(|t| Line::Note(t.into())));
+    let toggle = if player.playing { "Pause" } else { "Play" };
+    let buttons = [
+        (player.can_previous, "Previous", Media::Previous),
+        (player.can_toggle, toggle, Media::Toggle),
+        (player.can_next, "Next", Media::Next),
+    ];
+    let options: Vec<_> = buttons
+        .into_iter()
+        .filter(|(can, ..)| *can)
+        .map(|(_, label, what)| {
+            let ask = devices::Ask::Media(player.id.clone(), what);
+            (label.to_string(), Act::Input(Input::Device(ask)))
+        })
+        .collect();
+    if !options.is_empty() {
+        out.push(Line::Segments {
+            options,
+            selected: None,
+        });
+    }
+    out
+}
+
+pub struct MediaPage;
+
+impl Page for MediaPage {
+    fn name(&self) -> &'static str {
+        "media"
+    }
+
+    fn title(&self) -> &'static str {
+        "Media"
+    }
+
+    fn lines(&self, state: &State, _: &BarSettings, _: View) -> Vec<Line> {
+        match &state.devices.players {
+            Reading::Waiting => vec![Line::Note("Looking for players".into())],
+            Reading::Failed(why) => vec![Line::Note(why.clone())],
+            Reading::Ready(players) if players.is_empty() => {
+                vec![Line::Note("Nothing is playing".into())]
+            }
+            Reading::Ready(players) => players.iter().flat_map(player_lines).collect(),
+        }
+    }
+
+    fn input(&self, input: Input, hub: &Hub, _: &Runner) {
+        if let Input::Device(ask) = input {
+            hub.devices.send(ask);
+        }
+    }
+}
+
+pub fn lines(pages: &[&dyn Page], view: View, state: &State, settings: &BarSettings) -> Vec<Line> {
+    let at = view.page.min(pages.len().saturating_sub(1));
     let Some(page) = pages.get(at) else {
         return vec![Line::Note("No pages".into())];
     };
@@ -348,7 +513,7 @@ pub fn lines(pages: &[&dyn Page], at: usize, state: &State, settings: &BarSettin
         selected: Some(at),
     };
     std::iter::once(tabs)
-        .chain(page.lines(state, settings))
+        .chain(page.lines(state, settings, view))
         .collect()
 }
 
@@ -376,7 +541,7 @@ impl Page for Demo {
         "Demo"
     }
 
-    fn lines(&self, state: &State, _: &BarSettings) -> Vec<Line> {
+    fn lines(&self, state: &State, _: &BarSettings, _: View) -> Vec<Line> {
         let demo = &state.demo;
         let mut out = vec![
             Line::Toggle {
@@ -423,7 +588,7 @@ impl Page for Demo {
             Input::Toggled(_, on) => s.demo.off = !on,
             Input::Slid(_, value) => s.demo.level = Some(value),
             Input::Submitted(_, password) => s.demo.unlocked = !password.0.is_empty(),
-            Input::Wifi(_) | Input::Bluetooth(_) => {}
+            Input::Wifi(_) | Input::Bluetooth(_) | Input::Device(_) => {}
         });
     }
 }
@@ -443,7 +608,7 @@ mod tests {
             self.0
         }
 
-        fn lines(&self, _: &State, _: &BarSettings) -> Vec<Line> {
+        fn lines(&self, _: &State, _: &BarSettings, _: View) -> Vec<Line> {
             vec![Line::Note(self.0.into())]
         }
 
@@ -454,7 +619,11 @@ mod tests {
     fn tabs_pick_the_page_shown() {
         let pages: &[&dyn Page] = &[&Named("a"), &Named("b")];
         for (at, shown) in [(0, "a"), (1, "b"), (9, "b")] {
-            let lines = lines(pages, at, &State::default(), &BarSettings::default());
+            let view = View {
+                page: at,
+                ..View::default()
+            };
+            let lines = lines(pages, view, &State::default(), &BarSettings::default());
             assert_eq!(lines[1], Line::Note(shown.into()));
         }
     }

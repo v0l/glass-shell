@@ -485,9 +485,14 @@ fn notices(state: &State) -> Vec<Line> {
     lines
 }
 
-fn power(asked: Option<Power>) -> Vec<Line> {
+pub(crate) fn power(state: &State, asked: Option<Power>) -> Vec<Line> {
+    let offered = state
+        .devices
+        .actions
+        .ready()
+        .map_or(Power::ALL.to_vec(), Vec::clone);
     match asked {
-        None => Power::ALL
+        None => offered
             .into_iter()
             .map(|p| Line::Entry(Entry::new(p.label(), Act::Ask(Some(p)))))
             .collect(),
@@ -588,7 +593,7 @@ fn menu(state: &State, address: &str) -> Vec<Line> {
     lines
 }
 
-fn battery(state: &State) -> Vec<Line> {
+pub(crate) fn battery(state: &State) -> Vec<Line> {
     match &state.battery {
         Reading::Ready(Some(b)) => {
             let mut lines = vec![Line::Heading(format!("Battery {}%", b.percent))];
@@ -615,7 +620,7 @@ pub fn lines(
         Kind::System => stats(state, settings),
         Kind::Todo => todo(state),
         Kind::Notifications => notices(state),
-        Kind::Power => power(view.asked),
+        Kind::Power => power(state, view.asked),
         Kind::Volume => match &state.audio {
             Reading::Ready(audio) => volume(audio, settings),
             Reading::Waiting => vec![Line::Note("Reading the sound server".into())],
@@ -630,9 +635,11 @@ pub fn lines(
             out
         }
         Kind::Battery => battery(state),
-        Kind::Bluetooth => crate::quick::Page::lines(&crate::quick::BluetoothPage, state, settings),
+        Kind::Bluetooth => {
+            crate::quick::Page::lines(&crate::quick::BluetoothPage, state, settings, view)
+        }
         Kind::Menu(address) => menu(state, address),
-        Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state, settings),
+        Kind::Quick => crate::quick::lines(crate::quick::PAGES, view, state, settings),
     }
 }
 

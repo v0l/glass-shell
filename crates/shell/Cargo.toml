@@ -21,6 +21,9 @@ which = "8"
 async-channel = "2"
 zeroize = "1"
 pulseaudio = "0.3"
+netlink-sys = "0.9"
+kobject-uevent = "0.2"
+libc = "0.2"
 zbus = { workspace = true, features = ["async-io", "blocking-api"] }
 flexi_logger = "0.32"
 log-panics = { version = "2", features = ["with-backtrace"] }

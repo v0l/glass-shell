@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::command::start_program;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
 pub enum Power {
     Lock,
     Suspend,

@@ -499,6 +499,7 @@ impl Popup {
             }
             Act::Page(page) => {
                 self.view.page = page;
+                self.view.asked = None;
                 *self.ui.field_mut(secret_id()) = secret_field();
                 log::info!("quick settings page {page}");
                 self.refresh();

@@ -7,6 +7,7 @@ use glass_shell::audio::Audio;
 use serde::Serialize;
 
 use crate::desktop::Desktop;
+use crate::devices::Devices;
 use crate::net::Network;
 use crate::notes::Notes;
 use crate::panel::Kind;
@@ -59,6 +60,7 @@ pub struct State {
     pub bt_note: Option<String>,
     #[serde(skip)]
     pub bt_prompt: Option<bluetooth::Prompt>,
+    pub devices: Devices,
     pub audio: Reading<Audio>,
     pub battery: Reading<Option<Battery>>,
     pub system: Reading<Stats>,
@@ -96,7 +98,7 @@ fn told<T>(reading: &Reading<T>, ready: impl FnOnce(&T) -> String) -> Option<Str
 }
 
 impl State {
-    pub fn log_lines(&self) -> [(&'static str, Option<String>); 7] {
+    pub fn log_lines(&self) -> [(&'static str, Option<String>); 11] {
         [
             (
                 "bluetooth",
@@ -108,6 +110,27 @@ impl State {
                         b.devices.iter().filter(|d| d.connected).count()
                     )
                 }),
+            ),
+            (
+                "screens",
+                told(&self.devices.screens, |s| {
+                    format!("{} found, {} skipped", s.found.len(), s.skipped.len())
+                }),
+            ),
+            (
+                "power profiles",
+                told(&self.devices.profiles, |p| match p {
+                    Some(p) => format!("{} of {}", p.active, p.offered.join(", ")),
+                    None => "none".into(),
+                }),
+            ),
+            (
+                "media players",
+                told(&self.devices.players, |p| format!("{} players", p.len())),
+            ),
+            (
+                "power actions",
+                told(&self.devices.actions, |a| format!("{a:?}")),
             ),
             (
                 "wifi",
@@ -169,6 +192,7 @@ pub struct Hub {
     next: AtomicU64,
     pub wifi: Mailbox<wifi::Ask>,
     pub bluetooth: Mailbox<bluetooth::Ask>,
+    pub devices: Mailbox<crate::devices::Ask>,
 }
 
 pub struct Mailbox<T>(Mutex<Option<Sender<T>>>);

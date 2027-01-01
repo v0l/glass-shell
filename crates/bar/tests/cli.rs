@@ -85,7 +85,7 @@ fn pages_are_listed_and_drawn_to_a_file() {
     let listed = run(dir.path(), &["pages"]);
     assert_eq!(
         String::from_utf8_lossy(&listed.stdout),
-        "network\tNetwork\nbluetooth\tBluetooth\nsound\tSound\ndemo\tDemo\n"
+        "network\tNetwork\nbluetooth\tBluetooth\nsound\tSound\npower\tPower\nmedia\tMedia\ndemo\tDemo\n"
     );
     let json = run(dir.path(), &["pages", "--json"]);
     assert!(String::from_utf8_lossy(&json.stdout).contains("\"demo\""));
@@ -102,6 +102,20 @@ fn pages_are_listed_and_drawn_to_a_file() {
             .status
             .success()
     );
+}
+
+#[test]
+fn devices_says_what_could_not_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = run(dir.path(), &["devices"]);
+    assert_eq!(read.status.code(), Some(1), "{read:?}");
+    let text = String::from_utf8_lossy(&read.stdout);
+    for part in ["screens", "profiles", "battery", "actions", "players"] {
+        assert!(text.lines().any(|l| l.starts_with(part)), "{part}: {text}");
+    }
+    assert!(text.contains("profiles\tfailed: "), "{text}");
+    let json = run(dir.path(), &["devices", "--json"]);
+    assert!(String::from_utf8_lossy(&json.stdout).contains("\"players\""));
 }
 
 #[test]

@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use bar::command::{self, Command, Runner, Tray};
+use bar::devices::{self, Devices};
+use bar::hardware::Hardware;
 use bar::panel::{self, Kind, Line, View};
 use bar::popup::{self, Popup, Popups};
 use bar::quick;
@@ -21,7 +23,7 @@ use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
 use glass_shell::audio::{Audio, Backend, Server};
 use glass_shell::clock::clock_text;
-use glass_shell::config::BarSettings;
+use glass_shell::config::{BarSettings, Settings};
 use glass_shell::logging::REVISION;
 use glass_shell::popup::{Place, Placed};
 use glass_shell::theme;
@@ -76,6 +78,10 @@ enum Verb {
     Network,
     #[command(about = "Print the Bluetooth adapters and devices, changing nothing")]
     Bluetooth,
+    #[command(
+        about = "Print the screens, power profiles, battery, power actions and media players found, changing nothing"
+    )]
+    Devices,
     #[command(about = "Print the lines a panel shows")]
     Panel {
         name: PanelName,
@@ -120,6 +126,7 @@ fn run(cli: Cli) -> Result<u8> {
         },
         Some(Verb::Network) => network_verb(&cx),
         Some(Verb::Bluetooth) => bluetooth_verb(&cx),
+        Some(Verb::Devices) => devices_verb(&cx),
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
         Some(Verb::Toggle { name }) => {
             runtime()?.block_on(remote::toggle(name))?;
@@ -158,7 +165,77 @@ fn start_tray(runtime: &Runtime, hub: Arc<Hub>) -> Tray {
     receive
 }
 
-fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
+fn hardware(settings: &Settings) -> Hardware {
+    Hardware::new(
+        PathBuf::from("/sys"),
+        PathBuf::from("/dev"),
+        settings.osd.backlight.clone(),
+    )
+}
+
+fn devices_verb(cx: &Session) -> Result<u8> {
+    let devices = devices::read(&mut hardware(&cx.settings), true);
+    let battery = Reading::of(runtime()?.block_on(power::read()));
+    if cx.json {
+        out_json(&serde_json::json!({ "devices": devices, "battery": battery }))?;
+    } else {
+        for line in describe_devices(&devices, &battery) {
+            out(&line)?;
+        }
+    }
+    Ok(u8::from(
+        devices.failed() || matches!(battery, Reading::Failed(_)),
+    ))
+}
+
+fn describe_devices(devices: &Devices, battery: &Reading<Option<power::Battery>>) -> Vec<String> {
+    let mut all = brief("screens", &devices.screens, |s| {
+        let mut lines: Vec<_> = s
+            .found
+            .iter()
+            .map(|s| format!("{} {:?} {}% {}", s.id, s.via, s.percent, s.name))
+            .collect();
+        if lines.is_empty() {
+            lines.push("none".into());
+        }
+        lines.extend(
+            s.skipped
+                .iter()
+                .map(|s| format!("skipped {}: {}", s.name, s.why)),
+        );
+        lines
+    });
+    all.extend(brief("profiles", &devices.profiles, |p| {
+        vec![match p {
+            Some(p) => format!("{} of {}", p.active, p.offered.join(", ")),
+            None => "none, power-profiles-daemon is not running".into(),
+        }]
+    }));
+    all.extend(brief("battery", battery, |b| {
+        vec![match b {
+            Some(b) => format!("{}% {}", b.percent, b.flow.words()),
+            None => "none".into(),
+        }]
+    }));
+    all.extend(brief("actions", &devices.actions, |a| {
+        vec![a.iter().map(|a| a.label()).collect::<Vec<_>>().join(", ")]
+    }));
+    all.extend(brief("players", &devices.players, |p| {
+        if p.is_empty() {
+            return vec!["none".into()];
+        }
+        p.iter()
+            .map(|p| {
+                let state = if p.playing { "playing" } else { "paused" };
+                format!("{} {state} {:?} {:?}", p.id, p.title, p.artist)
+            })
+            .collect()
+    }));
+    all
+}
+
+fn read_all(runtime: &Runtime, cx: &Session) -> State {
+    let settings = &cx.settings.bar;
     let desktop = match std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE") {
         Some(_) => Reading::of(desktop::read()),
         None => Reading::Failed("not running under Hyprland".into()),
@@ -185,6 +262,7 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         bt_pick: None,
         bt_note: None,
         bt_prompt: None,
+        devices: devices::read(&mut hardware(&cx.settings), true),
         audio: Reading::of(Server::new(CLIENT).read()),
         battery: Reading::of(runtime.block_on(power::read())),
         system: Reading::of(
@@ -520,7 +598,7 @@ fn failed(state: &State) -> bool {
 
 fn check(cx: &Session, surface: bool, software: bool) -> Result<u8> {
     let runtime = runtime()?;
-    let state = read_all(&runtime, &cx.settings.bar);
+    let state = read_all(&runtime, cx);
     let clock = clock_text(&cx.settings.bar.clock, &jiff::Zoned::now());
     let p = &cx.paths;
     if cx.json {
@@ -590,7 +668,7 @@ fn still(cx: &Session, file: &Path, width: u32, scale: f32) -> Result<u8> {
     );
     let runtime = runtime()?;
     let settings = cx.settings.bar.clone();
-    let state = read_all(&runtime, &settings);
+    let state = read_all(&runtime, cx);
     let output = state
         .desktop
         .ready()
@@ -637,7 +715,7 @@ fn page_still(cx: &Session, name: &str, file: &Path, scale: f32) -> Result<u8> {
     anyhow::ensure!(scale > 0.0, "--scale must be above 0");
     let settings = cx.settings.bar.clone();
     let look = theme::menu_look(&cx.settings.theme_text()?)?;
-    let state = read_all(&runtime()?, &settings);
+    let state = read_all(&runtime()?, cx);
     let hub = Hub::new(state);
     let today = jiff::Zoned::now().date();
     let view = View {
@@ -670,7 +748,7 @@ fn page_still(cx: &Session, name: &str, file: &Path, scale: f32) -> Result<u8> {
 
 fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<u8> {
     let runtime = runtime()?;
-    let state = read_all(&runtime, &cx.settings.bar);
+    let state = read_all(&runtime, cx);
     let lines = panel::lines(
         &name.kind(address)?,
         &state,
@@ -822,6 +900,9 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     let net_hub = hub.clone();
     std::thread::spawn(move || net::watch(net_hub));
     let (wifi_hub, asks) = (hub.clone(), hub.wifi.listen());
+    let (device_hub, device_asks) = (hub.clone(), hub.devices.listen());
+    let found = hardware(&cx.settings);
+    std::thread::spawn(move || devices::watch(found, device_hub, device_asks));
     std::thread::spawn(move || wifi::watch(wifi_hub, asks));
     let (bt_hub, asks) = (hub.clone(), hub.bluetooth.listen());
     std::thread::spawn(move || bluetooth::watch(bt_hub, asks));

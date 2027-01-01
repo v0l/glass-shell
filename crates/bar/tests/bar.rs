@@ -111,6 +111,7 @@ fn state() -> State {
         bt_pick: None,
         bt_note: None,
         bt_prompt: None,
+        devices: Default::default(),
         demo: Default::default(),
         wifi: Default::default(),
         wifi_pick: None,
@@ -1044,10 +1045,61 @@ fn the_network_page_joins_disconnects_and_forgets() {
 }
 
 #[test]
+fn the_power_page_confirms_before_it_acts_and_slides_brightness() {
+    use bar::devices::{Ask, Devices, Screen, Screens, Via};
+    for scale in [1.0, 1.25] {
+        let mut p = panel(Kind::Quick, scale);
+        let asks = p.hub.devices.listen();
+        p.hub.update(|s| {
+            s.devices = Devices {
+                screens: Reading::Ready(Screens {
+                    found: vec![Screen {
+                        id: "ddc:3".into(),
+                        name: "DP-1".into(),
+                        percent: 10,
+                        via: Via::Ddc,
+                    }],
+                    skipped: Vec::new(),
+                }),
+                actions: Reading::Ready(vec![Power::Suspend]),
+                ..Devices::default()
+            }
+        });
+        let page = bar::quick::PAGES
+            .iter()
+            .position(|page| page.name() == "power")
+            .unwrap();
+        p.popup = p.popup.page(page);
+        p.settle();
+        let slider = p.line(|l| matches!(l, Line::Slider { .. }));
+        let r = p.popup.rect(line_id(slider));
+        p.click_at(r.x + r.w * 0.75, r.y + r.h / 2.0);
+        assert!(
+            matches!(asks.try_iter().last(), Some(Ask::Brightness(id, v)) if id == "ddc:3" && v > 50)
+        );
+        let suspend = p.entry("Suspend");
+        p.click(line_id(suspend));
+        assert_eq!(p.ran(), []);
+        let confirm = p.entry("Suspend");
+        p.click(line_id(confirm));
+        assert_eq!(
+            p.ran(),
+            [Command::Power {
+                action: Power::Suspend
+            }]
+        );
+    }
+}
+
+#[test]
 fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
     for scale in [1.0, 1.25] {
         let mut p = panel(Kind::Quick, scale);
-        p.popup = p.popup.page(3);
+        let demo = bar::quick::PAGES
+            .iter()
+            .position(|page| page.name() == "demo")
+            .unwrap();
+        p.popup = p.popup.page(demo);
         p.settle();
         let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
         p.click(line_id(toggle));

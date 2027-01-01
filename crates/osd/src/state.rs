@@ -1,7 +1,7 @@
 use glass_shell::audio::Audio;
 use serde::Serialize;
 
-use crate::backlight::Device;
+use glass_shell::backlight::Device;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -102,7 +102,7 @@ mod tests {
     use glass_shell::audio::Device as Sound;
 
     use super::*;
-    use crate::backlight::Kind;
+    use glass_shell::backlight::Kind;
 
     fn sound(name: &str, percent: u32, muted: bool) -> Sound {
         Sound {

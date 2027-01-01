@@ -1,6 +1,7 @@
 pub mod app;
 pub mod apps;
 pub mod audio;
+pub mod backlight;
 pub mod bar;
 pub mod card;
 pub mod clock;
