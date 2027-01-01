@@ -4,7 +4,8 @@ use std::thread::JoinHandle;
 
 use glass_shell::app::{self, scale};
 use glass_shell::audio::Target as Sound;
-use glass_shell::config::BarSettings;
+use glass_shell::config::{BarSettings, QuickPosition};
+use glass_shell::pam::{Secret, secret_field};
 use glass_shell::popup::{self, Closer, Content, Place};
 use glass_shell::theme::size::{
     DAY_DP, DAY_ROW_DP, LABEL_DP, MONTH_ROW_DP, PANE_GAP_DP, SEGMENTS_DP, SYSTEM_PANEL_DP, TILE_DP,
@@ -28,6 +29,7 @@ use jiff::civil::Date;
 
 use crate::command::{Command, Runner, spawn_program};
 use crate::panel::{Act, Kind, Line, Tile, View, lines};
+use crate::quick::{self, Input, Password};
 use crate::state::{Hub, Shown, State, Wake};
 
 const DAYS: usize = 7;
@@ -38,6 +40,7 @@ const GRAPH_DP: f32 = 34.0;
 const SPARK_DP: f32 = 30.0;
 const SECOND_DP: f32 = 10.0;
 const METER_DP: f32 = 5.0;
+const QUICK_ROWS: f32 = 11.0;
 const TODO_ROWS: f32 = 14.0;
 
 pub fn field_id() -> Id {
@@ -54,6 +57,10 @@ pub fn line_id(at: usize) -> Id {
 
 pub fn mute_id(at: usize) -> Id {
     Id::new("mute").index(at as u32)
+}
+
+pub fn secret_id() -> Id {
+    Id::new("panel-secret")
 }
 
 pub fn previous_id() -> Id {
@@ -187,6 +194,37 @@ fn build(t: &mut Tree, m: &Metrics, kind: &Kind, shown: &[Line], width: f32) {
                 t.label("x").dim();
                 t.spacer().flex(1.0);
                 t.end();
+                t.end();
+            }
+            Line::Toggle { label, on, .. } => {
+                t.row()
+                    .h(m.menu_row_h)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm)
+                    .align(Align::Center);
+                t.menu_column(MenuMark::None);
+                t.label(label).flex(1.0).wrap_lines(1);
+                t.toggle(line_id(at), *on);
+                t.end();
+            }
+            Line::Slider {
+                label, value, max, ..
+            } => {
+                t.row()
+                    .h(m.menu_row_h)
+                    .pad_xy(Space::Sm, Space::None)
+                    .gap(Space::Sm)
+                    .align(Align::Center);
+                t.menu_column(MenuMark::None);
+                t.label(label).wrap_lines(1);
+                t.slider(line_id(at), *value as f32, 0.0, *max as f32, 1.0)
+                    .flex(1.0);
+                t.label(&format!("{value}%")).dim();
+                t.end();
+            }
+            Line::Password { hint, .. } => {
+                t.row().h(m.menu_row_h).pad_xy(Space::Sm, Space::None);
+                t.field(secret_id(), hint).flex(1.0);
                 t.end();
             }
             Line::Note(text) => {
@@ -346,6 +384,7 @@ pub struct Popup {
     seen: Option<u64>,
     watch: Option<u64>,
     closed: bool,
+    zoom: f32,
 }
 
 impl Popup {
@@ -360,6 +399,7 @@ impl Popup {
         let view = View::default();
         let shown = lines(&kind, &hub.snapshot(), &settings, today, view);
         let mut ui = Ui::new(look, Scale::fit(1.0, 1.0, 1.0, 1.0));
+        *ui.field_mut(secret_id()) = secret_field();
         if kind == Kind::Todo {
             ui.text.focus(u64::from(field_id().0), KeyboardHint::Text);
         }
@@ -377,7 +417,21 @@ impl Popup {
             seen: None,
             watch: None,
             closed: false,
+            zoom: 1.0,
         }
+    }
+
+    pub fn page(mut self, page: usize) -> Popup {
+        self.view.page = page;
+        self.refresh();
+        self
+    }
+
+    pub fn zoomed(mut self, percent: u32) -> Popup {
+        if self.kind == Kind::Quick {
+            self.zoom = percent as f32 / 100.0;
+        }
+        self
     }
 
     pub fn pointer_first(mut self) -> Popup {
@@ -426,6 +480,19 @@ impl Popup {
                 self.view.asked = action;
                 self.refresh();
             }
+            Act::Page(page) => {
+                self.view.page = page;
+                *self.ui.field_mut(secret_id()) = secret_field();
+                log::info!("quick settings page {page}");
+                self.refresh();
+            }
+            Act::Input(input) => {
+                if let Some(page) = quick::PAGES.get(self.view.page) {
+                    log::info!("{} page: {input:?}", page.name());
+                    page.input(input, &self.hub, &self.runner);
+                }
+                self.refresh();
+            }
         }
     }
 
@@ -448,6 +515,16 @@ impl Popup {
                         self.submit();
                     }
                 }
+                Event::Key {
+                    key: KeyName::Enter,
+                    down,
+                    ..
+                } if self.ui.focus() == Some(secret_id()) => {
+                    if down {
+                        self.pass(meas, &mut batch, 0.0);
+                        self.unlock();
+                    }
+                }
                 other => {
                     if matches!(other, Event::Key { down: true, .. }) {
                         self.ui.set_pointer_override(None);
@@ -465,6 +542,18 @@ impl Popup {
             self.runner.send(Command::TodoAdd { text });
         }
         self.ui.field_mut(field_id()).clear();
+    }
+
+    fn unlock(&mut self) {
+        let key = self.shown.iter().find_map(|line| match line {
+            Line::Password { key, .. } => Some(key.clone()),
+            _ => None,
+        });
+        let text = Secret::new(self.ui.field_text(secret_id()).to_string());
+        *self.ui.field_mut(secret_id()) = secret_field();
+        if let Some(key) = key.filter(|_| !text.is_empty()) {
+            self.act(Act::Input(Input::Submitted(key, Password(text))));
+        }
     }
 
     fn pass(&mut self, meas: &mut dyn Measurer, batch: &mut Vec<Event>, dt: f32) {
@@ -504,6 +593,20 @@ impl Popup {
                         if answers.get(tile_id(at, i)).clicked {
                             acts.push(act.clone());
                         }
+                    }
+                }
+                Line::Toggle { key, on, .. } => {
+                    let flipped = answers.get(line_id(at));
+                    let now = flipped.value > 0.5;
+                    if flipped.changed && now != *on {
+                        acts.push(Act::Input(Input::Toggled(key.clone(), now)));
+                    }
+                }
+                Line::Slider { key, value, .. } => {
+                    let slid = answers.get(line_id(at));
+                    let now = slid.value.round().max(0.0) as u32;
+                    if slid.changed && now != *value {
+                        acts.push(Act::Input(Input::Slid(key.clone(), now)));
                     }
                 }
                 Line::Month(_) => {
@@ -583,7 +686,7 @@ impl Drop for Popup {
 
 impl WindowApp for Popup {
     fn resized(&mut self, width: u32, height: u32, scale_factor: f64) {
-        self.ui.scale = scale(width, height, scale_factor);
+        self.ui.scale = scale(width, height, scale_factor * f64::from(self.zoom));
     }
 
     fn input(&mut self, event: Event) {
@@ -624,6 +727,41 @@ pub struct Request {
 pub fn placement(center: f32, width: u32, bar_width: f32) -> i32 {
     let room = (bar_width - width as f32).max(0.0);
     (center - width as f32 / 2.0).clamp(0.0, room).round() as i32
+}
+
+pub fn quick_left(at: QuickPosition, center: f32, width: u32, bar_width: f32) -> i32 {
+    let center = match at {
+        QuickPosition::Item => center,
+        QuickPosition::Left => 0.0,
+        QuickPosition::Center => bar_width / 2.0,
+        QuickPosition::Right => bar_width,
+    };
+    placement(center, width, bar_width)
+}
+
+pub fn size_of(look: &Look, kind: &Kind, shown: &[Line], settings: &BarSettings) -> (u32, u32) {
+    let width = match kind {
+        Kind::Calendar => {
+            let m = Metrics::of(&look.theme);
+            (DAY_DP * DAYS as f32 + m.space(Space::Sm) * 2.0).ceil() as u32 + 2
+        }
+        Kind::Menu(_) | Kind::Power => settings.menu_width,
+        Kind::System => settings.panel_width.max(SYSTEM_PANEL_DP as u32),
+        Kind::Quick => settings.quick_width,
+        _ => settings.panel_width,
+    };
+    let mut height = height_of(look, shown);
+    if *kind == Kind::Todo {
+        let m = Metrics::of(&look.theme);
+        height = height.max((m.menu_row_h * TODO_ROWS).ceil() as u32);
+    }
+    if *kind != Kind::Quick {
+        return (width, height);
+    }
+    let m = Metrics::of(&look.theme);
+    let height = height.max((m.menu_row_h * QUICK_ROWS).ceil() as u32);
+    let zoomed = |dp: u32| (dp * settings.quick_zoom).div_ceil(100);
+    (zoomed(width), zoomed(height))
 }
 
 struct Open {
@@ -736,15 +874,6 @@ impl Popups {
         open
     }
 
-    fn height(&self, kind: &Kind, content: &[Line], room: u32) -> u32 {
-        let mut wanted = height_of(&self.look, content);
-        if *kind == Kind::Todo {
-            let m = Metrics::of(&self.look.theme);
-            wanted = wanted.max((m.menu_row_h * TODO_ROWS).ceil() as u32);
-        }
-        wanted.min(room.max(1))
-    }
-
     fn spawn(&mut self, request: Request, shown: Shown) -> Open {
         let today = jiff::Zoned::now().date();
         let content = lines(
@@ -754,21 +883,22 @@ impl Popups {
             today,
             View::default(),
         );
-        let width = match request.kind {
-            Kind::Calendar => {
-                let m = Metrics::of(&self.look.theme);
-                (DAY_DP * DAYS as f32 + m.space(Space::Sm) * 2.0).ceil() as u32 + 2
-            }
-            Kind::Menu(_) | Kind::Power => self.settings.menu_width,
-            Kind::System => self.settings.panel_width.max(SYSTEM_PANEL_DP as u32),
-            _ => self.settings.panel_width,
+        let (width, height) = size_of(&self.look, &request.kind, &content, &self.settings);
+        let left = match request.kind {
+            Kind::Quick => quick_left(
+                self.settings.quick_position,
+                request.center,
+                width,
+                request.bar_width,
+            ),
+            _ => placement(request.center, width, request.bar_width),
         };
         let layer = LayerOptions {
             layer: Layer::Overlay,
             anchor: Anchor::TOP | Anchor::LEFT,
-            size: (width, self.height(&request.kind, &content, request.room)),
+            size: (width, height.min(request.room.max(1))),
             margins: Margins {
-                left: placement(request.center, width, request.bar_width),
+                left,
                 top: PANE_GAP_DP as i32,
                 ..Margins::default()
             },
@@ -818,6 +948,7 @@ impl Popups {
                             today,
                         )
                         .pointer_first()
+                        .zoomed(settings.quick_zoom)
                     },
                 );
                 (run, made.load(Ordering::Acquire))

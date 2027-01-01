@@ -9,7 +9,10 @@ use bar::desktop::{Desktop, Monitor, Workspace};
 use bar::net::{Interface, Kind as NetKind, Network};
 use bar::notes::Notes;
 use bar::panel::{Kind, Line, View};
-use bar::popup::{Popup, Request, height_of, line_id, mute_id, next_id, tile_id, today_id};
+use bar::popup::{
+    Popup, Request, height_of, line_id, mute_id, next_id, quick_left, secret_id, size_of, tile_id,
+    today_id,
+};
 use bar::power::{Battery, Flow};
 use bar::remote::PanelName;
 use bar::session::Power;
@@ -22,7 +25,7 @@ use bar::tray::{Art, Entry, Pixmap, TrayItem};
 use clap::ValueEnum;
 use glass_shell::audio::{Audio, Device, Target};
 use glass_shell::clock::clock_wait_ms;
-use glass_shell::config::{BarSettings, BarStat};
+use glass_shell::config::{BarSettings, BarStat, QuickPosition};
 use glass_shell::popup::{Closer, Dismissable, Place, Placed};
 use glass_shell::theme::size::BEAD_MIN_TOP_DP;
 use glass_shell::theme::{outlines, surface_radii};
@@ -88,6 +91,7 @@ fn state() -> State {
         windows,
     };
     State {
+        demo: Default::default(),
         desktop: Reading::Ready(Desktop {
             monitors: vec![Monitor {
                 name: "A".into(),
@@ -302,7 +306,7 @@ impl Bar {
 #[test]
 fn every_chip_shows_its_reading_in_order_at_both_scales() {
     for scale in [1.0, 1.25] {
-        let mut b = bar(1280, scale, "A");
+        let mut b = bar(1440, scale, "A");
         assert_eq!(
             b.strip.chips(),
             [
@@ -320,6 +324,7 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
                 Chip::Battery,
                 Chip::Todo,
                 Chip::Notifications,
+                Chip::Quick,
                 Chip::Clock,
                 Chip::Power
             ]
@@ -344,7 +349,7 @@ fn every_chip_shows_its_reading_in_order_at_both_scales() {
             assert!(r.y >= 0.0 && r.bottom() <= BarSettings::default().height as f32);
             right = r.right();
         }
-        assert!(right <= 1280.0);
+        assert!(right <= 1440.0);
     }
 }
 
@@ -629,7 +634,7 @@ fn chip_kinds() -> BTreeSet<String> {
 #[test]
 fn hovering_no_bead_changes_the_size_place_or_words_of_any_bead() {
     for scale in [1.0, 1.25] {
-        let mut b = bar(1280, scale, "A");
+        let mut b = bar(1440, scale, "A");
         let chips = b.strip.chips().to_vec();
         let on_the_bar: BTreeSet<String> = chips
             .iter()
@@ -716,7 +721,14 @@ fn panel(kind: Kind, scale: f32) -> Panel {
         Kind::Power => settings.menu_width,
         _ => settings.panel_width,
     };
-    let size = (width, height_of(&look, &shown));
+    let size = match kind {
+        Kind::Quick => {
+            let mut whole = settings.clone();
+            whole.quick_zoom = 100;
+            size_of(&look, &kind, &shown, &whole)
+        }
+        _ => (width, height_of(&look, &shown)),
+    };
     let mut popup = Popup::new(
         look,
         kind,
@@ -805,6 +817,60 @@ fn the_volume_panel_mutes_and_slides_the_default_sink() {
         };
         assert!(*percent < 74, "{percent}");
     }
+}
+
+#[test]
+fn the_demo_page_toggles_slides_chooses_and_takes_a_password() {
+    for scale in [1.0, 1.25] {
+        let mut p = panel(Kind::Quick, scale);
+        let toggle = p.line(|l| matches!(l, Line::Toggle { .. }));
+        p.click(line_id(toggle));
+        assert!(p.hub.snapshot().demo.off);
+        assert!(matches!(
+            p.popup.shown()[toggle],
+            Line::Toggle { on: false, .. }
+        ));
+        p.click(line_id(toggle));
+        assert!(!p.hub.snapshot().demo.off);
+        let slider = p.line(|l| matches!(l, Line::Slider { .. }));
+        let track = p.popup.rect(line_id(slider));
+        p.click_at(track.x + track.w * 0.8, track.y + track.h / 2.0);
+        let level = p.hub.snapshot().demo.level.unwrap();
+        assert!((70..=90).contains(&level), "{level}");
+        let kitchen = p.entry("Kitchen");
+        p.click(line_id(kitchen));
+        assert_eq!(p.hub.snapshot().demo.chosen, 1);
+        p.click(secret_id());
+        p.popup.input(Event::Text("hunter2".into()));
+        p.settle();
+        key(&mut p, KeyName::Enter);
+        assert!(p.hub.snapshot().demo.unlocked);
+        assert_eq!(p.popup.ui().field_text(secret_id()), "");
+        assert_eq!(p.popup.flow(), Run::Continue);
+        key(&mut p, KeyName::Escape);
+        assert_eq!(p.popup.flow(), Run::Exit);
+    }
+}
+
+#[test]
+fn quick_settings_opens_where_the_config_says() {
+    for (at, left) in [
+        (QuickPosition::Item, 800),
+        (QuickPosition::Left, 0),
+        (QuickPosition::Center, 760),
+        (QuickPosition::Right, 1520),
+    ] {
+        assert_eq!(quick_left(at, 1000.0, 400, 1920.0), left, "{at:?}");
+    }
+    let look = glass_shell::theme::pointer_look("").unwrap();
+    let size = |zoom| {
+        let settings = BarSettings {
+            quick_zoom: zoom,
+            ..BarSettings::default()
+        };
+        size_of(&look, &Kind::Quick, &[], &settings)
+    };
+    assert_eq!(size(200).0, 2 * size(100).0);
 }
 
 #[test]

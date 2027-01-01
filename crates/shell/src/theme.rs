@@ -452,7 +452,7 @@ pub fn look(overrides: &str) -> Result<Look> {
     );
     look.set(
         Surface::Track,
-        SurfaceStyle::new(fill(Tone::Paper, TRACK_ALPHA)).active(fill(Tone::Named("data1"), 1.0)),
+        SurfaceStyle::new(fill(Tone::Paper, TRACK_ALPHA)).active(fill(Tone::Accent, 1.0)),
     );
     look.set(Surface::Thumb, SurfaceStyle::new(fill(Tone::Paper, 1.0)));
     Ok(look)

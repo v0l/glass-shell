@@ -22,6 +22,7 @@ pub enum PanelName {
     Notifications,
     Power,
     Menu,
+    Quick,
 }
 
 impl PanelName {
@@ -35,6 +36,7 @@ impl PanelName {
             PanelName::Todo => Kind::Todo,
             PanelName::Notifications => Kind::Notifications,
             PanelName::Power => Kind::Power,
+            PanelName::Quick => Kind::Quick,
             PanelName::Menu => Kind::Menu(address.context("the menu panel needs a tray address")?),
         })
     }

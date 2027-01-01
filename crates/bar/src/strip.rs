@@ -53,6 +53,7 @@ pub enum Chip {
     Todo,
     Notifications,
     Clock,
+    Quick,
     Power,
 }
 
@@ -73,6 +74,7 @@ impl Chip {
             Chip::Todo => Id::new("todo"),
             Chip::Notifications => Id::new("notifications"),
             Chip::Power => Id::new("power"),
+            Chip::Quick => Id::new("quick"),
         }
     }
 
@@ -86,7 +88,8 @@ impl Chip {
             | (Chip::Gpu(_) | Chip::Cpu | Chip::Fans | Chip::Memory, Kind::System)
             | (Chip::Todo, Kind::Todo)
             | (Chip::Notifications, Kind::Notifications)
-            | (Chip::Power, Kind::Power) => true,
+            | (Chip::Power, Kind::Power)
+            | (Chip::Quick, Kind::Quick) => true,
             (Chip::Tray(a), Kind::Menu(b)) => a == b,
             _ => false,
         }
@@ -139,6 +142,7 @@ pub fn pressed(chip: &Chip, button: Button, state: &State) -> Option<Effect> {
             Some(Effect::Run(Command::NotesPause { paused }))
         }
         (Chip::Power, Left) => Some(Effect::Open(Kind::Power)),
+        (Chip::Quick, Left) => Some(Effect::Open(Kind::Quick)),
         _ => None,
     }
 }
@@ -356,6 +360,7 @@ fn model(state: &State, output: &str, settings: &BarSettings, clock: String) -> 
         };
         right.push(Seen::new(Chip::Notifications, text).icon());
     }
+    right.push(Seen::new(Chip::Quick, "").icon());
     right.push(Seen::new(Chip::Clock, clock));
     right.push(Seen::new(Chip::Power, "").icon());
     if let Some(open) = state.open.as_ref().filter(|o| o.output == output) {
@@ -895,6 +900,11 @@ impl Strip {
                 }
                 Chip::Notifications => {
                     if let Some(icon) = icons::bell() {
+                        icon_fit(&mut p, area, icon, ink);
+                    }
+                }
+                Chip::Quick => {
+                    if let Some(icon) = icons::sliders() {
                         icon_fit(&mut p, area, icon, ink);
                     }
                 }

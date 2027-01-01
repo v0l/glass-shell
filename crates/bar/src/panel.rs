@@ -23,10 +23,12 @@ pub enum Kind {
     Todo,
     Notifications,
     Power,
+    Quick,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
+    pub page: usize,
     pub month: i32,
     pub bridges: bool,
     pub asked: Option<Power>,
@@ -40,6 +42,8 @@ pub enum Act {
     Today,
     Bridges,
     Ask(Option<Power>),
+    Page(usize),
+    Input(crate::quick::Input),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +91,21 @@ pub enum Line {
         max: Option<f32>,
     },
     Field(String),
+    Toggle {
+        key: String,
+        label: String,
+        on: bool,
+    },
+    Slider {
+        key: String,
+        label: String,
+        value: u32,
+        max: u32,
+    },
+    Password {
+        key: String,
+        hint: String,
+    },
     Task {
         at: usize,
         text: String,
@@ -574,6 +593,7 @@ pub fn lines(
         Kind::Network => network(state, settings, view.bridges),
         Kind::Battery => battery(state),
         Kind::Menu(address) => menu(state, address),
+        Kind::Quick => crate::quick::lines(crate::quick::PAGES, view.page, state),
     }
 }
 

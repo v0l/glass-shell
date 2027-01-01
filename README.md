@@ -132,6 +132,8 @@ bar check                # what each item read; --surface also maps the bar
 bar still bar.png        # draw the bar with the current readings off screen; --width 5120
 bar panel volume         # the lines a panel shows: calendar, volume, battery, network, system, todo, notifications, power, menu ADDRESS
 bar toggle todo          # open or close a panel of the running bar
+bar toggle quick         # quick settings, for a keybind
+bar pages                # the quick settings pages; `bar pages demo demo.png` draws one
 bar do mute sink:NAME    # what a click does; bar do --help lists them
 ```
 
@@ -148,6 +150,9 @@ clock = "%a %-d %b  %H:%M"
 volume_step = 2
 volume_max = 150
 panel_width = 340            # panels
+quick_width = 380            # quick settings, before the zoom
+quick_zoom = 140             # percent, so it reads from a distance
+quick_position = "item"      # under its bar item, or left, center, right
 menu_width = 208             # tray and power menus
 launcher = ["launcher"]
 network_editor = ["nm-connection-editor"]

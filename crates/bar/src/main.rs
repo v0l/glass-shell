@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bar::command::{self, Command, Runner, Tray};
-use bar::panel::{self, Line, View};
-use bar::popup::Popups;
+use bar::panel::{self, Kind, Line, View};
+use bar::popup::{self, Popup, Popups};
+use bar::quick;
 use bar::remote::{self, PanelName};
 use bar::state::{Hub, Reading, State};
 use bar::strip::{Strip, layer};
@@ -19,7 +20,9 @@ use glass_shell::audio;
 use glass_shell::clock::clock_text;
 use glass_shell::config::BarSettings;
 use glass_shell::logging::REVISION;
+use glass_shell::popup::{Place, Placed};
 use glass_shell::theme;
+use glass_shell::theme::size::BAR_SCRIM_DP;
 use glasswork::layer_run::{self, Options, Warm};
 use tokio::runtime::Runtime;
 
@@ -58,6 +61,14 @@ enum Verb {
         #[arg(long, default_value_t = 1.0)]
         scale: f32,
     },
+    #[command(about = "List the quick settings pages, or draw one to a PNG off screen")]
+    Pages {
+        #[arg(requires = "file")]
+        name: Option<String>,
+        file: Option<PathBuf>,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
+    },
     #[command(about = "Print the lines a panel shows")]
     Panel {
         name: PanelName,
@@ -91,6 +102,10 @@ fn run(cli: Cli) -> Result<u8> {
         None => show(&cx, cli.software),
         Some(Verb::Check { surface }) => check(&cx, surface, cli.software),
         Some(Verb::Still { file, width, scale }) => still(&cx, &file, width, scale),
+        Some(Verb::Pages { name, file, scale }) => match name.zip(file) {
+            Some((name, file)) => page_still(&cx, &name, &file, scale),
+            None => list_pages(&cx),
+        },
         Some(Verb::Panel { name, address }) => panel_verb(&cx, name, address),
         Some(Verb::Toggle { name }) => {
             runtime()?.block_on(remote::toggle(name))?;
@@ -148,6 +163,7 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         net::read(&mut counters)
     });
     State {
+        demo: quick::DemoState::default(),
         desktop,
         tray,
         network: Reading::of(network),
@@ -415,8 +431,63 @@ fn still(cx: &Session, file: &Path, width: u32, scale: f32) -> Result<u8> {
         settings.clone(),
         Box::new(|_| {}),
     );
-    still::write(&mut strip, file, width, settings.height, scale)?;
+    let canvas = settings.height.max(BAR_SCRIM_DP);
+    still::write(&mut strip, file, (width, settings.height), canvas, scale)?;
     out(&format!("wrote\t{}", file.display()))?;
+    Ok(0)
+}
+
+fn list_pages(cx: &Session) -> Result<u8> {
+    let pages = quick::PAGES.iter().map(|p| (p.name(), p.title()));
+    if cx.json {
+        let pages: Vec<_> = pages
+            .map(|(name, title)| serde_json::json!({ "name": name, "title": title }))
+            .collect();
+        out_json(&pages)?;
+    } else {
+        for (name, title) in pages {
+            out(&format!("{name}\t{title}"))?;
+        }
+    }
+    Ok(0)
+}
+
+fn page_still(cx: &Session, name: &str, file: &Path, scale: f32) -> Result<u8> {
+    let page = quick::PAGES
+        .iter()
+        .position(|p| p.name() == name)
+        .with_context(|| format!("no page named {name:?}, see `bar pages`"))?;
+    anyhow::ensure!(scale > 0.0, "--scale must be above 0");
+    let settings = cx.settings.bar.clone();
+    let look = theme::menu_look(&cx.settings.theme_text()?)?;
+    let state = read_all(&runtime()?, &settings);
+    let hub = Hub::new(state);
+    let today = jiff::Zoned::now().date();
+    let view = View {
+        page,
+        ..View::default()
+    };
+    let shown = panel::lines(&Kind::Quick, &hub.snapshot(), &settings, today, view);
+    let (width, height) = popup::size_of(&look, &Kind::Quick, &shown, &settings);
+    let popup = Popup::new(
+        look,
+        Kind::Quick,
+        hub,
+        Runner::to(std::sync::mpsc::channel().0),
+        settings.clone(),
+        today,
+    )
+    .page(page)
+    .pointer_first()
+    .zoomed(settings.quick_zoom);
+    let bleed = theme::bleed(&look.theme);
+    let size = (
+        width + (bleed.left + bleed.right) as u32,
+        height + (bleed.top + bleed.bottom) as u32,
+    );
+    let mut placed = Placed::new(popup, Place::Inset(bleed), &look.theme);
+    still::write(&mut placed, file, size, size.1, scale)?;
+    out(&format!("{name}\t{width}x{height}\t{}", file.display()))?;
     Ok(0)
 }
 
@@ -480,6 +551,11 @@ fn panel_verb(cx: &Session, name: PanelName, address: Option<String>) -> Result<
                 muted,
                 ..
             } => format!("level\t{target:?} {percent}% muted {muted}"),
+            Line::Toggle { label, on, .. } => format!("toggle\t{label}\t{on}"),
+            Line::Slider {
+                label, value, max, ..
+            } => format!("slider\t{label}\t{value} of {max}"),
+            Line::Password { hint, .. } => format!("password\t{hint}"),
             Line::Entry(e) => format!(
                 "entry\t{}\t{}\t{}\t{:?}",
                 e.label,

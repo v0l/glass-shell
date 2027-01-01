@@ -15,7 +15,14 @@ const LIST: &str =
 
 const POWER: &str = "M11 2H13V12H11z M7 4.5L8 6.2C6 7.5 5 9.6 5 12C5 16 8 19 12 19C16 19 19 16 19 12C19 9.6 18 7.5 16 6.2L17 4.5C19.5 6 21 8.8 21 12C21 17 17 21 12 21C7 21 3 17 3 12C3 8.8 4.5 6 7 4.5z";
 
-pub const DRAWN: [fn() -> Option<Icon>; 5] = [wired, wifi, bell, list, power];
+const SLIDERS: &str =
+    "M2 6h9v3H2z M13 3h5v9h-5z M20 6h2v3h-2z M2 15h2v3H2z M6 12h5v9H6z M13 15h9v3h-9z";
+
+pub const DRAWN: [fn() -> Option<Icon>; 6] = [wired, wifi, bell, list, power, sliders];
+
+pub fn sliders() -> Option<Icon> {
+    Icon::custom("glass-shell.sliders", SLIDERS, 24.0, 24.0).ok()
+}
 
 pub fn bell() -> Option<Icon> {
     Icon::custom("glass-shell.bell", BELL, 24.0, 24.0).ok()

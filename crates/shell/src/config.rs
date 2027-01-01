@@ -52,6 +52,9 @@ pub struct BarSettings {
     pub mixer: Vec<String>,
     pub panel_width: u32,
     pub menu_width: u32,
+    pub quick_width: u32,
+    pub quick_zoom: u32,
+    pub quick_position: QuickPosition,
     pub launcher: Vec<String>,
     pub stats: Vec<BarStat>,
     pub warn_load: u32,
@@ -70,6 +73,16 @@ pub enum BarStat {
     CpuTemp,
     Fans,
     Memory,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuickPosition {
+    #[default]
+    Item,
+    Left,
+    Center,
+    Right,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +251,9 @@ impl Default for Settings {
                 fan_dir: "/run/desktop-fans".into(),
                 mixer: vec!["pavucontrol".into()],
                 panel_width: 340,
+                quick_width: 380,
+                quick_zoom: 140,
+                quick_position: QuickPosition::Item,
             },
             osd: OsdSettings {
                 width: 200,
@@ -342,6 +358,8 @@ impl Settings {
             bar.volume_max,
             bar.panel_width,
             bar.menu_width,
+            bar.quick_width,
+            bar.quick_zoom,
             bar.warn_load,
             bar.warn_memory,
             bar.warn_temp,
@@ -349,7 +367,7 @@ impl Settings {
         .contains(&0)
         {
             bail!(
-                "bar.height, volume_step, volume_max, panel_width, menu_width, warn_load, warn_memory and warn_temp must be at least 1"
+                "bar.height, volume_step, volume_max, panel_width, menu_width, quick_width, quick_zoom, warn_load, warn_memory and warn_temp must be at least 1"
             );
         }
         jiff::fmt::strtime::format(&self.bar.clock, &jiff::Zoned::now())

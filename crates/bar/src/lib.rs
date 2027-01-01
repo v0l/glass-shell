@@ -7,6 +7,7 @@ pub mod notes;
 pub mod panel;
 pub mod popup;
 pub mod power;
+pub mod quick;
 pub mod remote;
 pub mod session;
 pub mod state;

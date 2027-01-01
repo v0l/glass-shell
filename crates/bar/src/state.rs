@@ -49,6 +49,8 @@ pub struct State {
     pub todo: Reading<Vec<Item>>,
     pub notes: Reading<Notes>,
     #[serde(skip)]
+    pub demo: crate::quick::DemoState,
+    #[serde(skip)]
     pub open: Option<Shown>,
     #[serde(skip)]
     pub asked: Option<Kind>,
