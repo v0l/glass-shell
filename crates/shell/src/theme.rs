@@ -30,7 +30,7 @@ pub mod size {
     pub const DAY_ROW_DP: f32 = 21.0;
     pub const MONTH_ROW_DP: f32 = 26.0;
     pub const LABEL_DP: f32 = 66.0;
-    pub const VALUE_DP: f32 = 34.0;
+    pub const VALUE_DP: f32 = 48.0;
     pub const LOCK_CARD_DP: f32 = 210.0;
     pub const GREETER_CARD_DP: f32 = 270.0;
     pub const WINDOW_CLOSE_DP: f32 = 18.0;

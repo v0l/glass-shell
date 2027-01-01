@@ -16,7 +16,7 @@ use bar::strip::{Strip, layer};
 use bar::{CLIENT, desktop, gauge, icons, net, notes, power, still, system, todo, tray};
 use clap::{Parser, Subcommand};
 use glass_shell::app::{self, ConfigVerb, Session, out, out_json};
-use glass_shell::audio;
+use glass_shell::audio::{Audio, Backend, Server};
 use glass_shell::clock::clock_text;
 use glass_shell::config::BarSettings;
 use glass_shell::logging::REVISION;
@@ -77,6 +77,11 @@ enum Verb {
     },
     #[command(about = "Open or close a panel of the running bar")]
     Toggle { name: PanelName },
+    #[command(about = "Print the sound devices, application streams and card profiles")]
+    Audio {
+        #[arg(long, help = "Keep printing as they change")]
+        follow: bool,
+    },
     #[command(about = "Do what a click or scroll on the bar does")]
     Do {
         #[command(subcommand)]
@@ -111,6 +116,7 @@ fn run(cli: Cli) -> Result<u8> {
             runtime()?.block_on(remote::toggle(name))?;
             out("asked").map(|()| 0)
         }
+        Some(Verb::Audio { follow }) => audio_verb(&cx, follow),
         Some(Verb::Do { command }) => act(&cx, command),
         Some(Verb::Config(verb)) => app::config(cx, verb),
     }?;
@@ -167,7 +173,7 @@ fn read_all(runtime: &Runtime, settings: &BarSettings) -> State {
         desktop,
         tray,
         network: Reading::of(network),
-        audio: Reading::of(audio::read(CLIENT)),
+        audio: Reading::of(Server::new(CLIENT).read()),
         battery: Reading::of(runtime.block_on(power::read())),
         system: Reading::of(
             system::Sampler::new(PathBuf::from(&settings.fan_dir)).and_then(|mut s| s.read()),
@@ -192,6 +198,73 @@ fn brief<T>(name: &str, reading: &Reading<T>, ready: impl Fn(&T) -> Vec<String>)
             .map(|line| format!("{name}\t{line}"))
             .collect(),
     }
+}
+
+fn sound_lines(a: &Audio) -> Vec<String> {
+    let mut lines = vec![format!("server {}", a.server)];
+    for (kind, devices, default) in [
+        ("sink", &a.sinks, &a.default_sink),
+        ("source", &a.sources, &a.default_source),
+    ] {
+        lines.extend(devices.iter().map(|d| {
+            format!(
+                "{kind}:{} {}%{}{} ({})",
+                d.name,
+                d.percent,
+                if d.muted { " muted" } else { "" },
+                if &d.name == default { " default" } else { "" },
+                d.description
+            )
+        }));
+    }
+    lines.extend(a.streams.iter().map(|s| {
+        format!(
+            "stream:{} {}%{} ({})",
+            s.index,
+            s.percent,
+            if s.muted { " muted" } else { "" },
+            s.name
+        )
+    }));
+    for card in &a.cards {
+        lines.push(format!("card {} ({})", card.name, card.description));
+        lines.extend(card.profiles.iter().map(|p| {
+            format!(
+                "profile {} {}{}{} ({})",
+                card.name,
+                p.name,
+                if p.name == card.active { " active" } else { "" },
+                if p.available { "" } else { " unavailable" },
+                p.description
+            )
+        }));
+    }
+    lines
+}
+
+fn audio_verb(cx: &Session, follow: bool) -> Result<u8> {
+    let server = Server::new(CLIENT);
+    let print = |audio: &Audio| -> Result<()> {
+        if cx.json {
+            return out_json(audio);
+        }
+        sound_lines(audio).iter().try_for_each(|line| out(line))
+    };
+    if !follow {
+        print(&server.read()?)?;
+        return Ok(0);
+    }
+    server.watch(&mut |next| {
+        let printed = match next {
+            Ok(audio) => print(&audio),
+            Err(why) => out(&format!("failed: {why}")),
+        };
+        if let Err(e) = printed {
+            log::info!("stop following the sound server: {e:#}");
+            std::process::exit(0);
+        }
+    });
+    Ok(0)
 }
 
 fn describe(state: &State) -> Vec<String> {
@@ -252,34 +325,7 @@ fn describe(state: &State) -> Vec<String> {
         }));
         lines
     }));
-    all.extend(brief("audio", &state.audio, |a| {
-        let mut lines = vec![format!("server {}", a.server)];
-        for (kind, devices, default) in [
-            ("sink", &a.sinks, &a.default_sink),
-            ("source", &a.sources, &a.default_source),
-        ] {
-            lines.extend(devices.iter().map(|d| {
-                format!(
-                    "{kind}:{} {}%{}{} ({})",
-                    d.name,
-                    d.percent,
-                    if d.muted { " muted" } else { "" },
-                    if &d.name == default { " default" } else { "" },
-                    d.description
-                )
-            }));
-        }
-        lines.extend(a.streams.iter().map(|s| {
-            format!(
-                "stream:{} {}%{} ({})",
-                s.index,
-                s.percent,
-                if s.muted { " muted" } else { "" },
-                s.name
-            )
-        }));
-        lines
-    }));
+    all.extend(brief("audio", &state.audio, sound_lines));
     all.extend(brief("battery", &state.battery, |b| {
         vec![match b {
             None => "none".into(),
@@ -633,7 +679,7 @@ fn show(cx: &Session, software: bool) -> Result<u8> {
     let tray = start_tray(&runtime, hub.clone());
     let audio_hub = hub.clone();
     std::thread::spawn(move || {
-        audio::watch(CLIENT, |next| {
+        Server::new(CLIENT).watch(&mut |next| {
             audio_hub.update(|s| {
                 s.audio = match next {
                     Ok(audio) => Reading::Ready(audio),

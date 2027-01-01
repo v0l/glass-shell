@@ -1,3 +1,4 @@
+use glass_shell::config::BarSettings;
 use glass_shell::pam::Secret;
 
 use crate::command::Runner;
@@ -24,13 +25,31 @@ pub enum Input {
 pub trait Page: Sync {
     fn name(&self) -> &'static str;
     fn title(&self) -> &'static str;
-    fn lines(&self, state: &State) -> Vec<Line>;
+    fn lines(&self, state: &State, settings: &BarSettings) -> Vec<Line>;
     fn input(&self, input: Input, hub: &Hub, runner: &Runner);
 }
 
-pub const PAGES: &[&dyn Page] = &[&Demo];
+pub const PAGES: &[&dyn Page] = &[&Sound, &Demo];
 
-pub fn lines(pages: &[&dyn Page], at: usize, state: &State) -> Vec<Line> {
+pub struct Sound;
+
+impl Page for Sound {
+    fn name(&self) -> &'static str {
+        "sound"
+    }
+
+    fn title(&self) -> &'static str {
+        "Sound"
+    }
+
+    fn lines(&self, state: &State, settings: &BarSettings) -> Vec<Line> {
+        crate::panel::sound(state, settings)
+    }
+
+    fn input(&self, _: Input, _: &Hub, _: &Runner) {}
+}
+
+pub fn lines(pages: &[&dyn Page], at: usize, state: &State, settings: &BarSettings) -> Vec<Line> {
     let at = at.min(pages.len().saturating_sub(1));
     let Some(page) = pages.get(at) else {
         return vec![Line::Note("No pages".into())];
@@ -43,7 +62,9 @@ pub fn lines(pages: &[&dyn Page], at: usize, state: &State) -> Vec<Line> {
             .collect(),
         selected: Some(at),
     };
-    std::iter::once(tabs).chain(page.lines(state)).collect()
+    std::iter::once(tabs)
+        .chain(page.lines(state, settings))
+        .collect()
 }
 
 const DEMO_CHOICES: [&str; 3] = ["Studio", "Kitchen", "Garage"];
@@ -70,7 +91,7 @@ impl Page for Demo {
         "Demo"
     }
 
-    fn lines(&self, state: &State) -> Vec<Line> {
+    fn lines(&self, state: &State, _: &BarSettings) -> Vec<Line> {
         let demo = &state.demo;
         let mut out = vec![
             Line::Toggle {
@@ -136,7 +157,7 @@ mod tests {
             self.0
         }
 
-        fn lines(&self, _: &State) -> Vec<Line> {
+        fn lines(&self, _: &State, _: &BarSettings) -> Vec<Line> {
             vec![Line::Note(self.0.into())]
         }
 
@@ -147,7 +168,7 @@ mod tests {
     fn tabs_pick_the_page_shown() {
         let pages: &[&dyn Page] = &[&Named("a"), &Named("b")];
         for (at, shown) in [(0, "a"), (1, "b"), (9, "b")] {
-            let lines = lines(pages, at, &State::default());
+            let lines = lines(pages, at, &State::default(), &BarSettings::default());
             assert_eq!(lines[1], Line::Note(shown.into()));
         }
     }

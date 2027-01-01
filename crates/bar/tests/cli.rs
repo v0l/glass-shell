@@ -60,9 +60,16 @@ fn fake_hyprland(root: &Path) -> Arc<Mutex<Vec<String>>> {
 fn pages_are_listed_and_drawn_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let listed = run(dir.path(), &["pages"]);
-    assert_eq!(String::from_utf8_lossy(&listed.stdout), "demo\tDemo\n");
+    assert_eq!(
+        String::from_utf8_lossy(&listed.stdout),
+        "sound\tSound\ndemo\tDemo\n"
+    );
     let json = run(dir.path(), &["pages", "--json"]);
     assert!(String::from_utf8_lossy(&json.stdout).contains("\"demo\""));
+    let silent = run(dir.path(), &["audio"]);
+    assert!(!silent.status.success(), "{silent:?}");
+    let why = String::from_utf8_lossy(&silent.stderr);
+    assert!(why.contains("PulseAudio"), "{why}");
     let file = dir.path().join("demo.png");
     let drawn = run(dir.path(), &["pages", "demo", file.to_str().unwrap()]);
     assert!(drawn.status.success(), "{drawn:?}");
